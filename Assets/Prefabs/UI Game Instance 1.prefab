@@ -1813,7 +1813,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7832151547549094417}
   m_Layer: 0
-  m_Name: Pin 11 library
+  m_Name: Pin 11 museum
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1980,8 +1980,7 @@ MonoBehaviour:
   tableBounds: {fileID: 0}
   mouseTester: {fileID: 0}
   buildingIds: []
-  excludedBuildingIds:
-  - museum
+  excludedBuildingIds: []
   pinAnchors:
   - {fileID: 4306658787556981208}
   - {fileID: 8162710515873876286}

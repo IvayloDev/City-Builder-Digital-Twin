@@ -1222,7 +1222,7 @@ GameObject:
   m_Component:
   - component: {fileID: 348338238}
   m_Layer: 0
-  m_Name: Pin 11 library
+  m_Name: Pin 11 museum
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5536,7 +5536,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1337720486}
   m_Layer: 0
-  m_Name: Pin 11 library
+  m_Name: Pin 11 museum
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5881,8 +5881,7 @@ MonoBehaviour:
   tableBounds: {fileID: 0}
   mouseTester: {fileID: 0}
   buildingIds: []
-  excludedBuildingIds:
-  - museum
+  excludedBuildingIds: []
   pinAnchors:
   - {fileID: 1571627042}
   - {fileID: 40308966}
@@ -6744,8 +6743,7 @@ MonoBehaviour:
   tableBounds: {fileID: 0}
   mouseTester: {fileID: 0}
   buildingIds: []
-  excludedBuildingIds:
-  - museum
+  excludedBuildingIds: []
   pinAnchors:
   - {fileID: 183286671}
   - {fileID: 440251875}
@@ -6836,7 +6834,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1699535687}
   m_Layer: 0
-  m_Name: Pin 11 library
+  m_Name: Pin 11 museum
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8355,8 +8353,7 @@ MonoBehaviour:
   tableBounds: {fileID: 0}
   mouseTester: {fileID: 0}
   buildingIds: []
-  excludedBuildingIds:
-  - museum
+  excludedBuildingIds: []
   pinAnchors:
   - {fileID: 2097732680}
   - {fileID: 68832903}

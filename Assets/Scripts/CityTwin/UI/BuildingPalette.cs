@@ -33,8 +33,8 @@ namespace CityTwin.UI
         [Header("Content")]
         [Tooltip("Building ids to show, in order. Empty = every building in the loaded config.")]
         [SerializeField] private string[] buildingIds;
-        [Tooltip("Ids hidden from the tray when showing the full catalog. Museum is hidden by default because it currently reuses the circus art (no museum sprite exists yet).")]
-        [SerializeField] private string[] excludedBuildingIds = { "museum" };
+        [Tooltip("Ids hidden from the tray when showing the full catalog.")]
+        [SerializeField] private string[] excludedBuildingIds = new string[0];
 
         [Header("Layout — hand-placed pin anchors")]
         [Tooltip("One anchor per pin, in catalog order. Pins and their slot placeholders are parented to these, so each pin can be arranged individually in the viewport. Leave empty to fall back to the corner-cluster grid below.")]

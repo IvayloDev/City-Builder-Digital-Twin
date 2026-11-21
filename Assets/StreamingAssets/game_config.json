@@ -227,21 +227,6 @@
             "localizationKey": "building.school.name"
         },
         {
-            "id": "library",
-            "category": "CultureEdu",
-            "impactSize": "Medium",
-            "importance": 0.8500000238418579,
-            "price": 200,
-            "baseValues": {
-                "environment": 0.0,
-                "economy": 1.2000000476837159,
-                "healthSafety": 0.0,
-                "cultureEdu": 6.0
-            },
-            "connectionRadius": 800.0,
-            "localizationKey": "building.library.name"
-        },
-        {
             "id": "museum",
             "category": "CultureEdu",
             "impactSize": "Medium",
