@@ -1,10 +1,12 @@
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CityTwin.Core;
+using Klak.Ndi;
 
 namespace CityTwin.Calibration
 {
@@ -12,7 +14,9 @@ namespace CityTwin.Calibration
     /// In-game projection mapping. While enabled, the source camera (Output Camera) renders the whole table
     /// into a square render texture instead of the screen, and one <see cref="ProjectorOutput"/> per projector
     /// draws that texture warped (corner pin / mesh) and cut at the seam into its part of the screen.
-    /// Disable this component to get the original unwarped output back (e.g. for mouse testing or NDI/Resolume).
+    /// Each projector is also sent as its own NDI source, except the four-screen circle, which sends one NDI
+    /// image of all four games. Disable this component to get the original unwarped output back
+    /// (e.g. for mouse testing).
     /// Game code is untouched: everything happens after the table image is rendered.
     /// Also applies the table setup's play areas on scene load (games not in the setup are switched off), even
     /// while the component itself is disabled. The two-projector setup seats the four games around the table
@@ -37,8 +41,8 @@ namespace CityTwin.Calibration
         [Range(4, 128)]
         [SerializeField] private int meshResolution = 32;
 
-        [Tooltip("Table setup used until staff pick one: pilot (1 camera, 1 projector) or testrig (4 stations, 2 projectors). " +
-                 "Staff switch in calibration mode (Ctrl+Shift+F4, then O) and the choice is remembered; the launch option -tableSetup <id> overrides both.")]
+        [Tooltip("Table setup used until staff pick one: pilot (1 screen), testrig (2 screens, 4 play areas), or circle (4 screens, one circle). " +
+                 "Staff switch from the playtest menu or calibration mode, and the choice is remembered; the launch option -tableSetup <id> overrides both.")]
         [SerializeField] private string defaultSetup = "pilot";
 
         [Tooltip("Load projector calibration from the active setup's saved calibration file (site, then shipped, then placeholder). Off = use the list below.")]
@@ -53,11 +57,40 @@ namespace CityTwin.Calibration
         [Tooltip("Test pattern on every projector (grid, table rim, central piece, seam). Calibration mode drives this while open.")]
         [SerializeField] private TestPattern testPattern = TestPattern.Off;
 
+        [Tooltip("Send each projector's warped image as its own NDI source, in addition to drawing it on screen.")]
+        [SerializeField] private bool sendToNdi = true;
+
+        [Tooltip("Master switch for NDI output. Off by default: NDI encoding loaded the PC, and Resolume on this PC takes Spout. " +
+                 "While off, no NDI sender is made and any NDI sender placed in the scene is switched off.")]
+        [SerializeField] private bool ndiOutput = false;
+
+        private bool SendsNdi => sendToNdi && ndiOutput;
+
+        [Tooltip("Width of each projector NDI frame. Height follows that projector's aspect. KlakNDI needs a width multiple of 16 and a height multiple of 8.")]
+        [SerializeField] private int ndiWidth = 1920;
+
+        [Tooltip("Klak NDI resources. Empty = borrow them from an NDI sender already in the scene.")]
+        [SerializeField] private NdiResources ndiResources;
+
+        [Tooltip("Also send the circle (four-screen setup) over Spout as '4 Games': GPU sharing with apps on this PC such as Resolume, no network.")]
+        [SerializeField] private bool sendToSpout = true;
+
+        [Tooltip("Klak Spout resources. Filled in automatically when the scene is built or played (Editor/SpoutResourcesInjector).")]
+        [SerializeField] private Klak.Spout.SpoutResources spoutResources;
+
         private static readonly HashSet<int> ActivatedDisplays = new HashSet<int>();
 
         private static readonly Vector2 OffTable = new Vector2(-100000f, -100000f);
 
         private readonly List<ProjectorOutput> _outputs = new List<ProjectorOutput>();
+        private readonly List<NdiSender> _ndiSenders = new List<NdiSender>();
+        private readonly List<NdiSender> _suspendedSenders = new List<NdiSender>();
+        private readonly List<RenderTexture> _ndiTextures = new List<RenderTexture>();
+        private readonly List<RenderTexture> _quadrantTextures = new List<RenderTexture>();
+        private readonly List<GameObject> _ndiCameraObjects = new List<GameObject>();
+        private RenderTexture _circleComposite;
+        private readonly Rect[] _circleCells = new Rect[4];
+        private bool _loggedMissingNdiResources;
         private CanvasScaler _flatViewScaler;
         private CanvasScaler.ScaleMode _previousScaleMode;
         private float _previousScaleFactor;
@@ -163,6 +196,8 @@ namespace CityTwin.Calibration
             }
             if (projectors == null || projectors.Count == 0)
                 projectors = ActiveSetup.CreateDefaultProjectors();
+            PrepareCircleOutputs();
+            if (!SendsNdi) StopSceneNdiSenders();
 
             CreateTableTexture();
             MatchFlatView();
@@ -198,6 +233,8 @@ namespace CityTwin.Calibration
         {
             for (int i = 0; i < _outputs.Count; i++)
                 _outputs[i].Pattern = testPattern;
+            // A resize of the main window should keep the four frames one square.
+            if (ActiveSetup == TableSetups.Circle) PackCircleOnMainScreen();
         }
 
         /// <summary>Rebuild every projector's mesh after editing control points or mesh offsets.</summary>
@@ -272,6 +309,16 @@ namespace CityTwin.Calibration
         {
             if (_tableTexture == null) return OffTable;
             return TablePixelsToWindow(new Vector2(tableUv.x * _tableTexture.width, tableUv.y * _tableTexture.height));
+        }
+
+        /// <summary>Where a table point lands in one projector's frame, even just outside it (for text laid along a path).</summary>
+        public bool TryTableUvToProjectorOn(int projector, Vector2 tableUv, out Vector2 projectorUv)
+        {
+            projectorUv = default;
+            if (projector < 0 || projector >= _outputs.Count || _outputs[projector] == null) return false;
+            var o = _outputs[projector];
+            projectorUv = ProjectionMath.TableUvToProjectorUv(o.Calibration, o.TableToProjector, tableUv);
+            return true;
         }
 
         /// <summary>Which projector shows a table point and where in its frame. False if none does.</summary>
@@ -419,6 +466,7 @@ namespace CityTwin.Calibration
             projectors = file.projectors;
             if (projectors == null || projectors.Count == 0)
                 projectors = file.projectors = ActiveSetup.CreateDefaultProjectors();
+            PrepareCircleOutputs();
             SensorCalibrationChanged?.Invoke();
             if (!isActiveAndEnabled || _tableTexture == null) return;
             // Projector count or displays may have changed: rebuild rather than patch.
@@ -435,11 +483,13 @@ namespace CityTwin.Calibration
                 displays.Add(Mathf.Clamp(projectors[i].displayIndex, 0, 7));
             }
             foreach (int d in displays) CreateBackdrop(d);
+            if (ActiveSetup == TableSetups.Circle) CreateCircleNdi();
             OutputsRebuilt?.Invoke();
         }
 
         private void DestroyOutputs()
         {
+            ReleaseNdi();
             foreach (var o in _outputs)
                 if (o != null) Destroy(o.gameObject);
             _outputs.Clear();
@@ -522,6 +572,35 @@ namespace CityTwin.Calibration
             UsesFlatView = false;
         }
 
+        // The circle setup always draws four square quadrants on the main window, packed into one square.
+        // Corner pins from a saved calibration stay; the frames are what make the four screens one circle.
+        private void PrepareCircleOutputs()
+        {
+            if (ActiveSetup != TableSetups.Circle || projectors == null) return;
+            for (int i = 0; i < projectors.Count; i++)
+            {
+                var p = projectors[i];
+                if (p == null) continue;
+                p.displayIndex = 0;
+                p.aspect = 1f;
+                p.seamEnabled = false;
+            }
+            PackCircleOnMainScreen();
+        }
+
+        private void PackCircleOnMainScreen()
+        {
+            if (projectors == null || projectors.Count < 4) return;
+            float width = Screen.width > 1 ? Screen.width : 16f;
+            float height = Screen.height > 1 ? Screen.height : 9f;
+            ProjectorCalibration.CirclePreviewCells(width, height, _circleCells);
+            for (int i = 0; i < 4; i++)
+            {
+                if (projectors[i] == null) continue;
+                projectors[i].viewport = _circleCells[i];
+            }
+        }
+
         private void CreateTableTexture()
         {
             int size = Mathf.Clamp(tableResolution, 256, 8192);
@@ -562,6 +641,285 @@ namespace CityTwin.Calibration
             output.Init(calibration, _tableTexture, warpShader, layer, sourceCamera.depth + 1f + index, meshResolution);
             output.Pattern = testPattern;
             _outputs.Add(output);
+            if (ActiveSetup != TableSetups.Circle) CreateNdiSender(output, index);
+        }
+
+        // One NDI image of the four calibrated projector frames. The table texture is pre-warp, so it is not sent.
+        // Each warp camera renders into its own texture (same path as the on-screen projector). Those four
+        // textures are copied into the NDI frame. A quad composite stays black in the player: its shader is stripped.
+        private void CreateCircleNdi()
+        {
+            if ((!SendsNdi && !sendToSpout) || _outputs.Count == 0) return;
+            var resources = SendsNdi ? ResolveNdiResources() : null;
+            var spout = sendToSpout ? ResolveSpoutResources() : null;
+            if (SendsNdi && resources == null && !_loggedMissingNdiResources)
+            {
+                Debug.LogWarning("[ProjectionOutputRig] No Klak NDI resources; the circle isn't sent over NDI.", this);
+                _loggedMissingNdiResources = true;
+            }
+            if (sendToSpout && spout == null)
+                Debug.LogWarning("[ProjectionOutputRig] No Klak Spout resources; the circle isn't sent over Spout.", this);
+            if (resources == null && spout == null) return;
+
+            NdiFrameSize(ndiWidth, 1f, out int size, out _);
+            int quadSize = Mathf.Max(16, size / 2);
+            quadSize -= quadSize % 16;
+            _circleComposite = CreateNdiTexture("NDI 4 Games", size, size);
+
+            int count = Mathf.Min(4, _outputs.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var quadrant = CreateNdiTexture($"NDI quadrant {i}", quadSize, quadSize);
+                _quadrantTextures.Add(quadrant);
+                AttachCalibratedCamera(_outputs[i], quadrant, 10f + i);
+            }
+
+            var go = new GameObject("NDI 4 Games");
+            go.transform.SetParent(transform, false);
+            _ndiCameraObjects.Add(go); // released with the rest, whichever senders it carries
+            // Start the copy before the sender's end-of-frame read, so the texture is filled first.
+            StartCoroutine(PublishCircleNdi());
+            if (resources != null)
+            {
+                var sender = go.AddComponent<NdiSender>();
+                sender.enabled = false;
+                sender.SetResources(resources);
+                sender.captureMethod = CaptureMethod.Texture;
+                sender.sourceTexture = _circleComposite;
+                sender.keepAlpha = false;
+                sender.ndiName = "4 Games";
+                sender.enabled = true;
+                _ndiSenders.Add(sender);
+                SuspendOtherSenders(sender);
+                Debug.Log($"[ProjectionOutputRig] NDI '4 Games' {size}x{size} (calibrated circle, four games).", this);
+            }
+            if (spout != null)
+            {
+                // Same frame over Spout: shared on the GPU with apps on this PC (Resolume), no network involved.
+                var spoutSender = go.AddComponent<Klak.Spout.SpoutSender>();
+                spoutSender.enabled = false;
+                spoutSender.SetResources(spout);
+                spoutSender.captureMethod = Klak.Spout.CaptureMethod.Texture;
+                spoutSender.sourceTexture = _circleComposite;
+                spoutSender.keepAlpha = false;
+                spoutSender.spoutName = "4 Games";
+                spoutSender.enabled = true;
+                Debug.Log($"[ProjectionOutputRig] Spout '4 Games' {size}x{size} (calibrated circle, four games).", this);
+            }
+        }
+
+        /// <summary>Set by the build/play-mode scene processor (Editor/SpoutResourcesInjector), which finds the package asset.</summary>
+        public void SetSpoutResources(Klak.Spout.SpoutResources resources)
+        {
+            if (resources != null) spoutResources = resources;
+        }
+
+        private Klak.Spout.SpoutResources ResolveSpoutResources()
+        {
+            if (spoutResources != null) return spoutResources;
+            foreach (var sender in FindObjectsByType<Klak.Spout.SpoutSender>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var resources = typeof(Klak.Spout.SpoutSender).GetField("_resources", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?.GetValue(sender) as Klak.Spout.SpoutResources;
+                if (resources == null) continue;
+                spoutResources = resources;
+                return resources;
+            }
+            return null;
+        }
+
+        // The warp cameras render during the normal camera loop (after the mesh rebuild). This then packs
+        // the four frames before Klak reads the NDI texture at the end of the frame.
+        private System.Collections.IEnumerator PublishCircleNdi()
+        {
+            var wait = new WaitForEndOfFrame();
+            while (_circleComposite != null)
+            {
+                yield return wait;
+                CopyQuadrantsToCircle();
+            }
+        }
+
+        private void CopyQuadrantsToCircle()
+        {
+            if (_circleComposite == null) return;
+            int halfW = _circleComposite.width / 2;
+            int halfH = _circleComposite.height / 2;
+            var origins = new[]
+            {
+                new Vector2Int(0, 0),
+                new Vector2Int(halfW, 0),
+                new Vector2Int(0, halfH),
+                new Vector2Int(halfW, halfH),
+            };
+            int count = Mathf.Min(4, _quadrantTextures.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var src = _quadrantTextures[i];
+                if (src == null) continue;
+                Graphics.CopyTexture(src, 0, 0, 0, 0, src.width, src.height,
+                    _circleComposite, 0, 0, origins[i].x, origins[i].y);
+            }
+        }
+
+        // Renders the projector's warp mesh (corner pin, mesh warp, seam) into a texture. Same view as the screen camera.
+        private void AttachCalibratedCamera(ProjectorOutput output, RenderTexture target, float depth)
+        {
+            if (output == null || output.OutputCamera == null) return;
+            var go = new GameObject($"NDI calibrated {output.Calibration.name}");
+            go.transform.SetParent(output.transform, false);
+            var cam = go.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = output.OutputCamera.orthographicSize;
+            cam.nearClipPlane = output.OutputCamera.nearClipPlane;
+            cam.farClipPlane = output.OutputCamera.farClipPlane;
+            cam.cullingMask = output.OutputCamera.cullingMask;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
+            cam.allowHDR = false;
+            cam.allowMSAA = false;
+            cam.useOcclusionCulling = false;
+            cam.targetTexture = target;
+            cam.depth = depth;
+            _ndiCameraObjects.Add(go);
+        }
+
+        private RenderTexture CreateNdiTexture(string textureName, int width, int height)
+        {
+            var rt = new RenderTexture(width, height, 16, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
+            {
+                name = textureName,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            rt.Create();
+            _ndiTextures.Add(rt);
+            return rt;
+        }
+
+        // NDI output off: senders placed in the scene would still encode and stream every frame.
+        private void StopSceneNdiSenders()
+        {
+            int stopped = 0;
+            foreach (var sender in FindObjectsByType<NdiSender>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (sender == null || !sender.enabled) continue;
+                sender.enabled = false;
+                stopped++;
+            }
+            Debug.Log($"[ProjectionOutputRig] NDI output off{(stopped > 0 ? $" ({stopped} scene NDI sender(s) switched off)" : "")}; the circle goes out over Spout.", this);
+        }
+
+        private void SuspendOtherSenders(NdiSender keep)
+        {
+            foreach (var sender in FindObjectsByType<NdiSender>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (sender == null || sender == keep || !sender.enabled) continue;
+                sender.enabled = false;
+                _suspendedSenders.Add(sender);
+            }
+        }
+
+        // Same view as the on-screen projector camera (same pose, ortho size, and layer), into a texture Klak can send.
+        // The screen camera is left on the display so pointer mapping still uses window pixels.
+        private void CreateNdiSender(ProjectorOutput output, int index)
+        {
+            if (!SendsNdi || output == null || output.OutputCamera == null) return;
+            var resources = ResolveNdiResources();
+            if (resources == null)
+            {
+                if (!_loggedMissingNdiResources)
+                    Debug.LogWarning("[ProjectionOutputRig] No Klak NDI resources; projector images stay on screen only.", this);
+                _loggedMissingNdiResources = true;
+                return;
+            }
+
+            float aspect = output.Calibration.aspect > 0f ? output.Calibration.aspect : 16f / 10f;
+            NdiFrameSize(ndiWidth, aspect, out int width, out int height);
+            var rt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
+            {
+                name = $"NDI {output.Calibration.name}",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            rt.Create();
+            _ndiTextures.Add(rt);
+
+            var go = new GameObject($"NDI {output.Calibration.name}");
+            go.transform.SetParent(output.transform, false);
+            var cam = go.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = output.OutputCamera.orthographicSize;
+            cam.nearClipPlane = output.OutputCamera.nearClipPlane;
+            cam.farClipPlane = output.OutputCamera.farClipPlane;
+            cam.cullingMask = output.OutputCamera.cullingMask;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
+            cam.allowHDR = false;
+            cam.allowMSAA = false;
+            cam.useOcclusionCulling = false;
+            cam.targetTexture = rt;
+            cam.depth = output.OutputCamera.depth;
+
+            string sourceName = $"Projector {index + 1}";
+            var sender = go.AddComponent<NdiSender>();
+            sender.SetResources(resources);
+            sender.captureMethod = CaptureMethod.Texture;
+            sender.sourceTexture = rt;
+            sender.keepAlpha = false;
+            sender.ndiName = sourceName;
+            _ndiSenders.Add(sender);
+            Debug.Log($"[ProjectionOutputRig] NDI '{sourceName}' ({output.Calibration.name}) {width}x{height}.", this);
+        }
+
+        private void ReleaseNdi()
+        {
+            foreach (var sender in _ndiSenders)
+            {
+                if (sender == null) continue;
+                var go = sender.gameObject;
+                sender.enabled = false;
+                if (go != null) Destroy(go);
+            }
+            _ndiSenders.Clear();
+            foreach (var sender in _suspendedSenders)
+                if (sender != null) sender.enabled = true;
+            _suspendedSenders.Clear();
+            foreach (var go in _ndiCameraObjects)
+                if (go != null) Destroy(go);
+            _ndiCameraObjects.Clear();
+            _quadrantTextures.Clear();
+            _circleComposite = null;
+            foreach (var rt in _ndiTextures)
+            {
+                if (rt == null) continue;
+                rt.Release();
+                Destroy(rt);
+            }
+            _ndiTextures.Clear();
+        }
+
+        private NdiResources ResolveNdiResources()
+        {
+            if (ndiResources != null) return ndiResources;
+            foreach (var sender in FindObjectsByType<NdiSender>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var resources = typeof(NdiSender).GetField("_resources", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?.GetValue(sender) as NdiResources;
+                if (resources == null) continue;
+                ndiResources = resources;
+                return resources;
+            }
+            return null;
+        }
+
+        /// <summary>KlakNDI frame size: width multiple of 16, height multiple of 8, as close as possible to <paramref name="aspect"/>.</summary>
+        public static void NdiFrameSize(int requestedWidth, float aspect, out int width, out int height)
+        {
+            width = Mathf.Clamp(requestedWidth, 16, 3840);
+            width -= width % 16;
+            if (aspect <= 0f) aspect = 16f / 10f;
+            height = Mathf.Max(8, Mathf.RoundToInt(width / aspect / 8f) * 8);
         }
 
         private static void ActivateDisplay(int index)

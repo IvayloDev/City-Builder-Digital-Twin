@@ -77,6 +77,34 @@ public class MouseBuildingTester : MonoBehaviour
     private int _nextDebugTileId;
 
     private bool _pickerOpen;
+
+    /// <summary>The game config (playtest) menu is open.</summary>
+    public bool PickerOpen => _pickerOpen;
+
+    /// <summary>Game this menu belongs to (0-3), or -1.</summary>
+    public int InstanceId
+    {
+        get
+        {
+            var root = GetComponentInParent<GameInstanceRoot>();
+            return root != null ? root.InstanceId : -1;
+        }
+    }
+
+    /// <summary>Open / close the game config (playtest) menu, same as the backquote key. Closing saves the config.</summary>
+    public void TogglePicker()
+    {
+        if (!enableBackquotePicker) return;
+        _pickerOpen = !_pickerOpen;
+        // Persist tweaks when the menu closes so settings survive play-mode restarts.
+        if (!_pickerOpen && persistSettingsOnClose && coordinator != null)
+        {
+            _lastSaveOk = coordinator.SaveConfigDebug();
+            _lastSaveMessage = _lastSaveOk
+                ? $"Settings auto-saved on close  ({System.DateTime.Now:HH:mm:ss})"
+                : "Auto-save failed (on web use Export) - see console.";
+        }
+    }
     private Vector2 _pickerScroll;
     // Collapsible-section state + compact mode (descriptions hidden unless requested).
     private readonly System.Collections.Generic.Dictionary<string, bool> _sectionOpen =
@@ -202,17 +230,7 @@ public class MouseBuildingTester : MonoBehaviour
         if (keyboard == null || mouse == null) return;
 
         if (enableBackquotePicker && WasPressedThisFrame(keyboard, togglePickerKey))
-        {
-            _pickerOpen = !_pickerOpen;
-            // Persist tweaks when the menu closes so settings survive play-mode restarts.
-            if (!_pickerOpen && persistSettingsOnClose && coordinator != null)
-            {
-                _lastSaveOk = coordinator.SaveConfigDebug();
-                _lastSaveMessage = _lastSaveOk
-                    ? $"Settings auto-saved on close  ({System.DateTime.Now:HH:mm:ss})"
-                    : "Auto-save failed (on web use Export) - see console.";
-            }
-        }
+            TogglePicker();
 
         if (_pickerOpen && pauseInputWhilePickerOpen)
             return;
@@ -631,6 +649,15 @@ public class MouseBuildingTester : MonoBehaviour
                     changed |= DrawSlider("QOL maximum cap",
                         "Hard ceiling on the final score.",
                         simulationEngine.QolCap, 1f, 100f, v => simulationEngine.QolCap = v);
+                    changed |= DrawSlider("Influence - Small",
+                        "How strongly each small building moves the scores (1 = normal, 2 = twice as strong).",
+                        simulationEngine.SizeBoostSmall, 0f, 3f, v => simulationEngine.SizeBoostSmall = v);
+                    changed |= DrawSlider("Influence - Medium",
+                        "How strongly each medium building moves the scores (1 = normal, 2 = twice as strong).",
+                        simulationEngine.SizeBoostMedium, 0f, 3f, v => simulationEngine.SizeBoostMedium = v);
+                    changed |= DrawSlider("Influence - Large",
+                        "How strongly each large building moves the scores (1 = normal, 2 = twice as strong).",
+                        simulationEngine.SizeBoostLarge, 0f, 3f, v => simulationEngine.SizeBoostLarge = v);
                     if (coordinator != null)
                     {
                         DrawIntSlider("Starting budget",
@@ -723,6 +750,20 @@ public class MouseBuildingTester : MonoBehaviour
             changed |= DrawSlider("QOL Maximum Cap",
                 "Hard ceiling on final QOL. QOL can never exceed this, so pass bands above it are unreachable.",
                 simulationEngine.QolCap, 1f, 100f, v => simulationEngine.QolCap = v);
+            }
+
+            // Building influence by size
+            if (DrawFoldout("Building influence (by size)", "Scales how strongly each building size moves the scores."))
+            {
+            changed |= DrawSlider("Influence - Small",
+                "How strongly each small building moves the scores (1 = normal, 2 = twice as strong).",
+                simulationEngine.SizeBoostSmall, 0f, 3f, v => simulationEngine.SizeBoostSmall = v);
+            changed |= DrawSlider("Influence - Medium",
+                "How strongly each medium building moves the scores (1 = normal, 2 = twice as strong).",
+                simulationEngine.SizeBoostMedium, 0f, 3f, v => simulationEngine.SizeBoostMedium = v);
+            changed |= DrawSlider("Influence - Large",
+                "How strongly each large building moves the scores (1 = normal, 2 = twice as strong).",
+                simulationEngine.SizeBoostLarge, 0f, 3f, v => simulationEngine.SizeBoostLarge = v);
             }
 
             // Building reach
@@ -1074,7 +1115,7 @@ public class MouseBuildingTester : MonoBehaviour
     private Vector2 _slidersScroll;
 
     /// <summary>
-    /// Projector setup switch (1 screen / 1 play area vs 2 screens / 4 play areas). Top level in both menu modes:
+    /// Projector setup switch (1 screen, 2 screens, or 4 screens as one circle). Top level in both menu modes:
     /// it describes the hardware in the room, not game balance. Each setup keeps its own projector calibration.
     /// </summary>
     private void DrawTableSetupRow()
@@ -1086,14 +1127,12 @@ public class MouseBuildingTester : MonoBehaviour
         var titleStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 12 };
         titleStyle.normal.textColor = new Color(0.3f, 0.85f, 1f);
         GUILayout.Label("Table setup", titleStyle);
-        GUILayout.BeginHorizontal();
         foreach (var setup in TableSetups.All)
         {
             bool active = setup == _projectionRig.ActiveSetup;
             if (GUILayout.Toggle(active, (active ? "● " : "") + setup.DisplayName, GUI.skin.button, GUILayout.Height(26f)) && !active)
                 SwitchTableSetup(setup);
         }
-        GUILayout.EndHorizontal();
         var noteStyle = new GUIStyle(GUI.skin.label) { wordWrap = true, fontSize = 10 };
         noteStyle.normal.textColor = new Color(0.7f, 0.7f, 0.7f);
         if (_showDetails) GUILayout.Label(_projectionRig.ActiveSetup.Description + " Switching restarts the game. Each setup keeps its own projector and camera calibration (F9).", noteStyle);

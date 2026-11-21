@@ -17,6 +17,8 @@ namespace CityTwin.Calibration
         Black = 4,
         /// <summary>No game: a fine grid cut to the game's play area shape, a coarse grid outside it (calibration default).</summary>
         MaskedGrid = 5,
+        /// <summary>Black with the selected play area's shape: faint fill and a thick outline (camera calibration).</summary>
+        MaskOutline = 6,
     }
 
     /// <summary>

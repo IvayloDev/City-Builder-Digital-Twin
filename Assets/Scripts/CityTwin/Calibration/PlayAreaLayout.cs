@@ -11,7 +11,7 @@ namespace CityTwin.Calibration
         public Vector2 Center; // table uv
         public string Side;
 
-        public string Name => $"Play area {Sensor.SensorIndex + 1} ({Side})";
+        public string Name => $"Play area {Sensor.SensorIndex + 1}";
     }
 
     /// <summary>Which side of the table a game is on and which projector lights it.</summary>
@@ -23,6 +23,9 @@ namespace CityTwin.Calibration
         {
             Vector2 d = tableUv - new Vector2(0.5f, 0.5f);
             if (Mathf.Abs(d.x) < CentreRadius && Mathf.Abs(d.y) < CentreRadius) return "centre";
+            // Games turned onto the diagonals (circle setup) get a corner name instead of flipping between two sides.
+            float ratio = Mathf.Min(Mathf.Abs(d.x), Mathf.Abs(d.y)) / Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y));
+            if (ratio > 0.6f) return (d.y < 0f ? "bottom " : "top ") + (d.x < 0f ? "left" : "right");
             if (Mathf.Abs(d.x) > Mathf.Abs(d.y)) return d.x < 0f ? "left" : "right";
             return d.y < 0f ? "bottom" : "top";
         }

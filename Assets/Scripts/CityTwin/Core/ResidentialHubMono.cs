@@ -152,6 +152,15 @@ namespace CityTwin.Core
             if (cultureFillImage != null) cultureFillImage.DOKill();
         }
 
+        /// <summary>Size of every city centre on top of its own scene scale (1.2 = 20% bigger). Looks only; scoring
+        /// uses the hub positions. Applied once when the hub wakes, before the tutorial captures it for its pop-in.</summary>
+        public static float VisualScale = 1.2f;
+
+        private void Awake()
+        {
+            transform.localScale *= VisualScale;
+        }
+
         private void Start()
         {
             // Start with empty indicator arcs; they will be filled when metrics are pushed.

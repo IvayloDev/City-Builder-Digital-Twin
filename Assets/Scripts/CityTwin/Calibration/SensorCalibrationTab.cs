@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using CityTwin.Core;
 using CityTwin.Input;
 using CityTwin.UI;
 
@@ -106,10 +108,16 @@ namespace CityTwin.Calibration
         /// <summary>The menu closed: the game gets the table back, and an unfinished capture is dropped.</summary>
         public void Release()
         {
+            TintSelectedArea(false);
             _session = null;
             _capturing = false;
+            _background.Clear();
             foreach (var s in _sensors)
-                if (s != null) s.SuppressGameInput = false;
+            {
+                if (s == null) continue;
+                s.CropToPlayArea = true;
+                s.SuppressGameInput = false;
+            }
         }
 
         public void EnterTab()
@@ -146,6 +154,94 @@ namespace CityTwin.Calibration
             _session = null;
             _capturing = false;
             if (startCapture && Sensor != null && !IsFitted) StartCapture();
+        }
+
+        // ---------- camera inputs ----------
+
+        /// <summary>0-based camera input the selected play area listens to, or -1 when its port isn't a camera input.</summary>
+        public int SelectedInput => Sensor != null ? SensorInputPorts.InputOf(Sensor.ListenPort) : -1;
+
+        /// <summary>The play area listening to this input, or null.</summary>
+        public PlayArea AreaOnInput(int input)
+        {
+            int port = SensorInputPorts.PortOf(input);
+            foreach (var area in _areas)
+                if (area.Sensor != null && area.Sensor.ListenPort == port) return area;
+            return null;
+        }
+
+        /// <summary>Tiles this input sees right now, or -1 when no play area listens to it.</summary>
+        public int TilesOnInput(int input)
+        {
+            var area = AreaOnInput(input);
+            return area != null ? area.Sensor.LiveInputCount : -1;
+        }
+
+        /// <summary>
+        /// Make the selected play area listen to this camera input, so only that camera's tiles show. A play area that
+        /// had the input takes over this one's old input: each camera always feeds exactly one game.
+        /// </summary>
+        public void AssignInput(int input)
+        {
+            var sensor = Sensor;
+            if (sensor == null || input < 0 || input >= SensorInputPorts.Count) return;
+            if (IsCapturing) { _setStatus("Finish or leave the capture first"); return; }
+            int port = SensorInputPorts.PortOf(input);
+            int previous = sensor.ListenPort;
+            if (previous == port) return;
+
+            string swapped = null;
+            foreach (var other in _sensors)
+            {
+                if (other == sensor || other.ListenPort != port) continue;
+                File.GetOrAddSensor(other.SensorIndex).inputPort = previous;
+                swapped = $"Play area {other.SensorIndex + 1}";
+            }
+            File.GetOrAddSensor(sensor.SensorIndex).inputPort = port;
+            IsDirty = true;
+            SensorInputPorts.ApplyAll();
+            _jitter.Clear();
+            _jitterSession = -1;
+            _previewFilters.Clear();
+            _markers.Clear();
+
+            int oldInput = SensorInputPorts.InputOf(previous);
+            _setStatus($"Input {input + 1} (Pi {SensorInputPorts.PiAddressOf(input)}) now feeds {SelectedArea?.Name}" +
+                       (swapped != null ? $"; {swapped} takes {(oldInput >= 0 ? $"input {oldInput + 1}" : $"port {previous}")}" : "") +
+                       (IsFitted ? ". Its camera fit was made with the old input: check it" : ""));
+        }
+
+        // ---------- red selected play area ----------
+
+        private readonly Dictionary<Graphic, Color> _tinted = new Dictionary<Graphic, Color>();
+        private PlayArea _tintedArea;
+        private static readonly Color SelectedTint = new Color(1f, 0.22f, 0.22f, 1f);
+
+        /// <summary>Tint the selected play area's table art red, so it stands out from the others. Off restores it.</summary>
+        public void TintSelectedArea(bool on)
+        {
+            var target = on ? SelectedArea : null;
+            if (target == _tintedArea) return;
+            foreach (var kv in _tinted)
+                if (kv.Key != null) kv.Key.color = kv.Value;
+            _tinted.Clear();
+            _tintedArea = target;
+            if (target == null || target.Sensor == null) return;
+            var root = target.Sensor.GetComponentInParent<GameInstanceRoot>(true);
+            if (root == null) return;
+            foreach (var image in root.GetComponentsInChildren<Image>(true))
+            {
+                if (image.name != "Main BG" || UnderEndScreen(image.transform)) continue;
+                _tinted[image] = image.color;
+                image.color = image.color * SelectedTint;
+            }
+        }
+
+        private static bool UnderEndScreen(Transform t)
+        {
+            for (; t != null; t = t.parent)
+                if (t.name == "End Screen") return true;
+            return false;
         }
 
         // ---------- play areas ----------
@@ -222,7 +318,37 @@ namespace CityTwin.Calibration
             }
             _session = new SensorCalibrationSession(targets, Saved?.mapping);
             _capturing = true;
+            SnapshotBackground(sensor);
         }
+
+        // ---------- background tiles during a capture ----------
+
+        // The camera also sees the neighbouring games, full of tiles. Tiles already on the table when the capture
+        // starts are background: ignored while they stay put, so "clear the table" means this area's targets only,
+        // and a neighbour's tile is never taken for a target. Matched by marker id and position, since the tracker
+        // can re-issue a still tile's session id.
+        private const float BackgroundRadiusRaw = 0.03f;
+        private readonly List<(int classId, Vector2 raw)> _background = new List<(int, Vector2)>();
+        private readonly List<SensorMarker> _snapshotScratch = new List<SensorMarker>();
+
+        private void SnapshotBackground(TileTrackingManager sensor)
+        {
+            _background.Clear();
+            sensor.GetLiveMarkers(_snapshotScratch);
+            foreach (var m in _snapshotScratch) _background.Add((m.ClassId, m.Raw));
+            sensor.GetCroppedMarkers(_snapshotScratch);
+            foreach (var m in _snapshotScratch) _background.Add((m.ClassId, m.Raw));
+        }
+
+        private bool IsBackground(SensorMarker m)
+        {
+            foreach (var (classId, raw) in _background)
+                if (classId == m.ClassId && Vector2.Distance(raw, m.Raw) <= BackgroundRadiusRaw) return true;
+            return false;
+        }
+
+        /// <summary>Tiles ignored as background in the running capture (shown to staff).</summary>
+        public int BackgroundCount => IsCapturing ? _background.Count : 0;
 
         public void RequestRecapture()
         {
@@ -363,13 +489,20 @@ namespace CityTwin.Calibration
         public void HandleKeys(Keyboard kb)
         {
             bool shift = kb.shiftKey.isPressed;
+            if (!IsCapturing)
+            {
+                if (kb.digit1Key.wasPressedThisFrame) AssignInput(0);
+                if (kb.digit2Key.wasPressedThisFrame) AssignInput(1);
+                if (kb.digit3Key.wasPressedThisFrame) AssignInput(2);
+                if (kb.digit4Key.wasPressedThisFrame) AssignInput(3);
+            }
             if (kb.rKey.wasPressedThisFrame) RequestRecapture();
             if (kb.vKey.wasPressedThisFrame)
             {
                 if (_capturing) ShowVerify();
                 else ShowCapture();
             }
-            if (kb.cKey.wasPressedThisFrame) RequestClearFit();
+            if (kb.cKey.wasPressedThisFrame && !kb.ctrlKey.isPressed) RequestClearFit();
             if (kb.xKey.wasPressedThisFrame) SkipTarget();
             if (kb.backspaceKey.wasPressedThisFrame) BackTarget();
             if (kb.spaceKey.wasPressedThisFrame) CaptureNow();
@@ -387,7 +520,11 @@ namespace CityTwin.Calibration
         {
             var sensor = Sensor;
             if (sensor == null) return;
+            // Only the selected camera captures, uncropped (its old fit may be off); every other camera keeps its crop.
+            foreach (var s in _sensors)
+                if (s != null) s.CropToPlayArea = !(s == sensor && IsCapturing);
             sensor.GetLiveMarkers(_markers);
+            if (IsCapturing && _background.Count > 0) _markers.RemoveAll(IsBackground);
             MeasureJitter(sensor);
             if (_capturing && _session != null)
             {
@@ -511,7 +648,7 @@ namespace CityTwin.Calibration
                 return;
             }
 
-            CollectAreaMarkers(projector, into, false);
+            // The selected area is shown by its projected outline (TestPattern.MaskOutline), not a box at its centre.
             if (!IsFitted)
             {
                 // Not calibrated yet: still show where each tile is seen, through the projector-frame guess.
@@ -559,12 +696,87 @@ namespace CityTwin.Calibration
             return saved.projectorMovedSinceFit ? fit + ", check camera" : fit;
         }
 
+        // ---------- text along the selected play area ----------
+
+        private PlayArea _arcArea;
+        private float _arcUntil;
+        private bool _arcOk;
+        private Vector2 _arcCentre;
+        private float _arcInner, _arcOuter, _arcFrom, _arcTo; // radii in table uv, angles in degrees (counter-clockwise)
+        private const int ArcSamples = 48;
+
+        /// <summary>
+        /// On a ring of games: the area's name along the inner (top) edge of the selected play area and the guide
+        /// text along its middle, as paths on the projector that lights it. False when the area has no ring geometry.
+        /// </summary>
+        public bool TryBuildAreaArcs(string title, string guide, out int projector, List<ProjectorOverlay.ArcText> into)
+        {
+            into.Clear();
+            projector = -1;
+            var area = SelectedArea;
+            if (area == null || area.Sensor == null || !UpdateArcGeometry(area)) return false;
+            projector = ProjectorOf(area);
+            if (projector < 0) return false;
+            float band = _arcOuter - _arcInner;
+            AddArc(into, projector, title, _arcInner + band * 0.2f, 44f, new Color32(0, 230, 255, 255));
+            AddArc(into, projector, guide, _arcInner + band * 0.5f, 30f, new Color32(255, 255, 255, 255));
+            return into.Count > 0;
+        }
+
+        private void AddArc(List<ProjectorOverlay.ArcText> into, int projector, string text, float radius, float sizePx, Color32 color)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var path = new List<Vector2>(ArcSamples);
+            for (int i = 0; i < ArcSamples; i++)
+            {
+                // Counter-clockwise, so the letters' tops face the ring centre: upright for a player at the table edge.
+                float a = Mathf.Lerp(_arcFrom, _arcTo, i / (ArcSamples - 1f)) * Mathf.Deg2Rad;
+                Vector2 uv = _arcCentre + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                if (_rig.TryTableUvToProjectorOn(projector, uv, out Vector2 p)) path.Add(p);
+            }
+            if (path.Count < 2) return;
+            into.Add(new ProjectorOverlay.ArcText { Text = text, Path = path, SizePx = sizePx, Color = color });
+        }
+
+        // The ring centre, and the selected area's radii and angular span (from its lit art), refreshed every 2 s.
+        private bool UpdateArcGeometry(PlayArea area)
+        {
+            if (area == _arcArea && Time.unscaledTime < _arcUntil) return _arcOk;
+            _arcArea = area;
+            _arcUntil = Time.unscaledTime + 2f;
+            _arcOk = false;
+            var ring = TablePlayAreaLayout.RingRoot;
+            if (ring == null || !_rig.TryWorldToTableUv(ring.TransformPoint(TablePlayAreaLayout.RingCenterLocal), out _arcCentre)) return false;
+            var points = AreaPoints(area.Sensor);
+            if (points.Count < 4) return false;
+            Vector2 toArea = area.Center - _arcCentre;
+            float mid = Mathf.Atan2(toArea.y, toArea.x) * Mathf.Rad2Deg;
+            float inner = float.MaxValue, outer = 0f, lo = 0f, hi = 0f;
+            foreach (var p in points)
+            {
+                Vector2 d = p - _arcCentre;
+                float r = d.magnitude;
+                inner = Mathf.Min(inner, r);
+                outer = Mathf.Max(outer, r);
+                float delta = Mathf.DeltaAngle(mid, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+                lo = Mathf.Min(lo, delta);
+                hi = Mathf.Max(hi, delta);
+            }
+            if (outer - inner < 1e-3f || hi - lo < 1f) return false;
+            _arcInner = inner;
+            _arcOuter = outer;
+            _arcFrom = mid + lo * 0.9f;
+            _arcTo = mid + hi * 0.9f;
+            _arcOk = true;
+            return true;
+        }
+
         /// <summary>One short line for the projected image, readable from the table.</summary>
         public string BannerText()
         {
             if (Sensor == null) return "CAMERA: no game running";
-            if (!IsCapturing) return IsFitted ? "CAMERA: slide a tile, the pink square should sit under it" : "CAMERA: not fitted";
-            if (_session.IsClearingTable) return "CAMERA: remove all tiles from the table";
+            if (!IsCapturing) return IsFitted ? "CAMERA: slide a tile, the pink ring should sit around it" : "CAMERA: not fitted";
+            if (_session.IsClearingTable) return "CAMERA: remove the tiles you just placed in this play area";
             int shown = Mathf.Min(_session.CurrentIndex + 1, _session.Targets.Count);
             if (_session.AwaitingNext)
                 return _session.AutoAdvanceIn >= 0f

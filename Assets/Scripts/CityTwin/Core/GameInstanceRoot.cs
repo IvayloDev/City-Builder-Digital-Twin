@@ -30,8 +30,27 @@ namespace CityTwin.Core
         /// <summary>Quadrant/instance index (0-3).</summary>
         public int InstanceId => instanceId;
 
-        /// <summary>UDP port for this instance's OSC receiver. Any valid port 1024–65535.</summary>
-        public int ListenPort => listenPort;
+        /// <summary>UDP port for this instance's OSC receiver. Any valid port 1024–65535. The camera input chosen in
+        /// calibration wins over game_config.json.</summary>
+        public int ListenPort => _inputPortOverride > 0 ? _inputPortOverride : listenPort;
+
+        /// <summary>Local address the OSC receiver binds to (override first, then config).</summary>
+        public string ListenHost => _inputPortOverride > 0 ? _inputHostOverride : host;
+
+        /// <summary>Port picked for this play area in calibration (camera tab, INPUT), or 0 to use game_config.json.</summary>
+        public int InputPortOverride => _inputPortOverride;
+
+        private int _inputPortOverride;
+        private string _inputHostOverride;
+
+        /// <summary>Listen on this camera input instead of the configured port. 0 returns to game_config.json.
+        /// Pushes the values to the receiver; the caller restarts it.</summary>
+        public void SetInputOverride(int port, string bindHost)
+        {
+            _inputPortOverride = port > 0 ? Mathf.Clamp(port, 1024, 65535) : 0;
+            _inputHostOverride = bindHost;
+            SetPortAndHost(ListenPort, ListenHost);
+        }
 
         /// <summary>Per-instance localization for this game instance. Resolved once from sibling if not assigned.</summary>
         public LocalizationService LocalizationService => _localizationService ??= localizationService != null ? localizationService : GetComponentInChildren<LocalizationService>(true);
@@ -49,7 +68,7 @@ namespace CityTwin.Core
         void Awake()
         {
             _localizationService = localizationService != null ? localizationService : GetComponentInChildren<LocalizationService>(true);
-            SetPortAndHost(listenPort, host);
+            SetPortAndHost(ListenPort, ListenHost);
         }
 
         /// <summary>Apply OSC source from game_config.json. Matches by instanceId index into osc.sources[].
@@ -69,7 +88,7 @@ namespace CityTwin.Core
             if (!string.IsNullOrEmpty(source.expectedSenderIp))
                 host = source.expectedSenderIp;
 
-            SetPortAndHost(listenPort, host);
+            SetPortAndHost(ListenPort, ListenHost);
         }
 
         private void SetPortAndHost(int _port, string _host)

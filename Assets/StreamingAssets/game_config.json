@@ -36,7 +36,7 @@
         "haloMultiplierSmall": 1.0,
         "haloMultiplierMedium": 1.0,
         "haloMultiplierLarge": 1.0,
-        "tileScale": 1.345638632774353,
+        "tileScale": 1.6147663593292236,
         "qolWeightEnv": 1.0,
         "qolWeightEco": 1.0,
         "qolWeightSaf": 1.0,
@@ -373,9 +373,9 @@
                 "action": ""
             }
         ],
-        "metricRiseSeconds": 0.35,
-        "metricHoldSeconds": 0.15,
-        "metricGapSeconds": 0.1
+        "metricRiseSeconds": 0.3499999940395355,
+        "metricHoldSeconds": 0.15000000596046449,
+        "metricGapSeconds": 0.10000000149011612
     },
     "tips": {
         "bandPopupSeconds": 8.0,

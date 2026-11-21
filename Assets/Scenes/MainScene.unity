@@ -3763,6 +3763,9 @@ MonoBehaviour:
   useSavedCalibration: 1
   projectors: []
   testPattern: 0
+  sendToNdi: 1
+  ndiWidth: 1920
+  ndiResources: {fileID: 11400000, guid: 69304b86950074db7ba8caba75214004, type: 2}
 --- !u!4 &1775947200
 Transform:
   m_ObjectHideFlags: 0

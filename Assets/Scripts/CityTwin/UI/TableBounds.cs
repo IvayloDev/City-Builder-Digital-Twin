@@ -80,10 +80,33 @@ namespace CityTwin.UI
                 return true;
             }
 
+            // With Preserve Aspect the art is drawn centred at its own aspect inside the rect, not stretched to it:
+            // sample the same place the player sees, or the bounds drift from the visible art towards the rect's ends.
+            if (boundsImage.preserveAspect && boundsImage.type == Image.Type.Simple)
+            {
+                float spriteAspect = sprite.rect.width / Mathf.Max(1f, sprite.rect.height);
+                float rectAspect = rect.width / Mathf.Max(1e-3f, rect.height);
+                if (rectAspect > spriteAspect)
+                {
+                    float w = rect.height * spriteAspect;
+                    rect = new Rect(rect.center.x - w * 0.5f, rect.yMin, w, rect.height);
+                }
+                else
+                {
+                    float h = rect.width / spriteAspect;
+                    rect = new Rect(rect.xMin, rect.center.y - h * 0.5f, rect.width, h);
+                }
+                if (!rect.Contains(local)) return false;
+            }
+
+            // The rect shows the whole sprite; the texture holds only its tight part (the transparent border is trimmed
+            // and padded back by Image). Map the rect to the whole sprite, so the bounds are not stretched ~1.2x.
             Rect tr = sprite.textureRect;
-            float u = (tr.x + (local.x - rect.xMin) / rect.width * tr.width) / tex.width;
-            float v = (tr.y + (local.y - rect.yMin) / rect.height * tr.height) / tex.height;
-            Color c = tex.GetPixelBilinear(u, v);
+            Vector2 offset = sprite.textureRectOffset;
+            float px = tr.x - offset.x + (local.x - rect.xMin) / rect.width * sprite.rect.width;
+            float py = tr.y - offset.y + (local.y - rect.yMin) / rect.height * sprite.rect.height;
+            if (px < tr.xMin || px > tr.xMax || py < tr.yMin || py > tr.yMax) return false; // in the trimmed transparent border
+            Color c = tex.GetPixelBilinear(px / tex.width, py / tex.height);
             return c.a >= alphaThreshold && c.maxColorComponent >= minBrightness;
         }
 

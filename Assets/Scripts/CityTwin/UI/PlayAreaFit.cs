@@ -20,6 +20,8 @@ namespace CityTwin.UI
     {
         [Tooltip("Fraction of the window the play area may fill (width and height). Lower = smaller game, more margin.")]
         [SerializeField, Range(0.5f, 1f)] private float fill = 0.9f;
+        [Tooltip("With the games seated round one circle (four-game setups): fraction of the image the ring's outer edge fills.")]
+        [SerializeField, Range(0.5f, 1f)] private float ringFill = 0.98f;
         [Tooltip("Objects whose rect is part of the play area, matched by exact name.")]
         [SerializeField] private string[] boundsNames = { "Main BG", "Clear Drop Zone", "Testing Notice" };
         [Tooltip("Objects whose name starts with this count too (the palette pin anchors), with PinHalfSize around them.")]
@@ -111,17 +113,34 @@ namespace CityTwin.UI
                     halfH = Mathf.Max(halfH, Mathf.Abs(p.y) + pad);
                 }
             }
+            // Games seated round one circle: frame the ring's outer edge. The fan art's rectangles reach far past the
+            // ring at their turned corners, which would shrink the games to about three quarters of the image.
+            float useFill = fill;
+            var ring = CityTwin.Calibration.TablePlayAreaLayout.RingRoot;
+            if (Application.isPlaying && ring != null && ring.IsChildOf(transform))
+            {
+                // The single-game "testing purposes" notice sits outside the play area; round the ring it's noise.
+                var notice = FindNotice();
+                if (notice != null && notice.gameObject.activeSelf) notice.gameObject.SetActive(false);
+                Vector2 c = (Vector2)root.InverseTransformPoint(ring.TransformPoint(CityTwin.Calibration.TablePlayAreaLayout.RingCenterLocal)) - root.rect.center;
+                float r = root.InverseTransformVector(ring.TransformVector(new Vector3(CityTwin.Calibration.TablePlayAreaLayout.RingRadiusLocal, 0f, 0f))).magnitude;
+                if (r > 1f)
+                {
+                    halfW = halfH = Mathf.Max(Mathf.Abs(c.x), Mathf.Abs(c.y)) + r;
+                    useFill = ringFill;
+                }
+            }
             if (halfW < 1f || halfH < 1f) return false;
 
             // Only write real changes: in Edit mode every write marks the scene dirty.
-            var reference = new Vector2(Mathf.Round(2f * halfW / fill), Mathf.Round(2f * halfH / fill));
+            var reference = new Vector2(Mathf.Round(2f * halfW / useFill), Mathf.Round(2f * halfH / useFill));
             if (_scaler.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize) _scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             if (_scaler.screenMatchMode != CanvasScaler.ScreenMatchMode.Expand) _scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             if ((_scaler.referenceResolution - reference).sqrMagnitude > 1f) _scaler.referenceResolution = reference;
             if (!Mathf.Approximately(_scaler.referencePixelsPerUnit, 100f)) _scaler.referencePixelsPerUnit = 100f;
             if (Application.isPlaying)
             {
-                string summary = $"[PlayAreaFit] '{name}': play area {2f * halfW:F0} x {2f * halfH:F0} units, Expand reference {reference.x:F0} x {reference.y:F0} (fill {fill:F2}), screen {Screen.width} x {Screen.height}.";
+                string summary = $"[PlayAreaFit] '{name}': play area {2f * halfW:F0} x {2f * halfH:F0} units, Expand reference {reference.x:F0} x {reference.y:F0} (fill {useFill:F2}{(useFill == ringFill && ring != null ? ", ring" : "")}), screen {Screen.width} x {Screen.height}.";
                 if (summary != _lastLogged) { _lastLogged = summary; Debug.Log(summary, this); }
             }
             return true;

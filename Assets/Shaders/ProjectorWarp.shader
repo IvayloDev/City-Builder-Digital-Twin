@@ -105,6 +105,8 @@ Shader "CityTwin/ProjectorWarp"
 
             // 0..1 how much of the play area art covers this table point: its alpha only, so the shape is the solid
             // silhouette of the play area, not the map details drawn inside it.
+            static const float OutlinePx = 16.0; // camera calibration outline, output pixels
+
             float GameMaskCoverage(float2 uv)
             {
                 int count = (int)round(_GameMaskCount);
@@ -117,7 +119,10 @@ Shader "CityTwin/ProjectorWarp"
                     float4 r = _GameMaskRect[k];
                     if (any(t < r.xy) || any(t > r.zw)) continue;
                     half4 s = SAMPLE_TEXTURE2D_LOD(_GameMaskTex, sampler_GameMaskTex, t, 0);
-                    float a = smoothstep(0.2, 0.5, s.a);
+                    // Opaque near-black margins of the art are not play area: the grid follows the lit map, like the tile crop (TableBounds).
+                    // Linear project: back to the stored (gamma) brightness, then the same 0.06 cut as TableBounds.minBrightness.
+                    float lit = pow(max(max(s.r, max(s.g, s.b)), 1e-5), 1.0 / 2.2);
+                    float a = smoothstep(0.2, 0.5, s.a) * smoothstep(0.045, 0.075, lit);
                     best = max(best, a);
                 }
                 return best;
@@ -136,7 +141,7 @@ Shader "CityTwin/ProjectorWarp"
                 half3 col = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).rgb;
 
                 int mode = (int)round(_PatternMode);
-                if (mode == 2 || mode == 4 || mode == 5) col = 0;
+                if (mode == 2 || mode == 4 || mode == 5 || mode == 6) col = 0;
                 else if (mode == 3) col = 1;
                 if (mode == 1 || mode == 2)
                 {
@@ -156,6 +161,24 @@ Shader "CityTwin/ProjectorWarp"
                     col = lerp(outsideCol, insideCol, inside);
                     float3 p = TestPattern(i.uv);
                     col = lerp(col, half3(1.0, 0.85, 0.1), p.z); // seam
+                }
+                if (mode == 6)
+                {
+                    // Camera calibration: the selected play area's own shape, a faint fill and a thick outline just
+                    // inside its edge, so staff see on the table exactly where the play area is.
+                    float c = _GameMaskCount > 0.5 ? GameMaskCoverage(i.uv) : 0.0;
+                    float px = max(length(fwidth(i.uv)), 1e-6); // table uv per output pixel
+                    float m = c;
+                    [unroll] for (int d = 0; d < 12; d++)
+                    {
+                        float a = d * 0.5235988;
+                        float2 dir = float2(cos(a), sin(a));
+                        m = min(m, GameMaskCoverage(i.uv + dir * px * OutlinePx));
+                        m = min(m, GameMaskCoverage(i.uv + dir * px * OutlinePx * 0.5));
+                    }
+                    float edge = saturate(c - m);
+                    col = lerp(half3(0.0, 0.0, 0.0), half3(0.10, 0.025, 0.025), c);
+                    col = lerp(col, half3(1.0, 0.25, 0.25), edge);
                 }
                 if (mode != 0) col *= _Tint.rgb;
 

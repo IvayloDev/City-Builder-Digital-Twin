@@ -7,7 +7,7 @@ namespace CityTwin.Calibration
 {
     /// <summary>
     /// Adds a CALIBRATION button directly below every RESTART button, for keyboards without the
-    /// Ctrl+Shift+F4 shortcut. It is a copy of the RESTART button (same look and anchoring), so it lives in
+    /// Ctrl+Shift+C shortcut. It is a copy of the RESTART button (same look and anchoring), so it lives in
     /// the same playtest UI and disappears with it. Clicking it opens the calibration menu
     /// (<see cref="ProjectionCalibrationController.Open"/>), which needs the ProjectionOutputRig enabled.
     /// Self-installing at scene load; delete this file to remove the button.

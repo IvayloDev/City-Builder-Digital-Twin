@@ -73,6 +73,10 @@ namespace CityTwin.Simulation
         public float ImpactRadiusSmall { get => _impactRadiusSmall; set => _impactRadiusSmall = Mathf.Max(1f, value); }
         public float ImpactRadiusMedium { get => _impactRadiusMedium; set => _impactRadiusMedium = Mathf.Max(1f, value); }
         public float ImpactRadiusLarge { get => _impactRadiusLarge; set => _impactRadiusLarge = Mathf.Max(1f, value); }
+        /// <summary>Influence multiplier per building size (scoring.sizeBoostSmall/Medium/Large in game_config.json).</summary>
+        public float SizeBoostSmall { get => _sizeBoostSmall; set => _sizeBoostSmall = Mathf.Max(0f, value); }
+        public float SizeBoostMedium { get => _sizeBoostMedium; set => _sizeBoostMedium = Mathf.Max(0f, value); }
+        public float SizeBoostLarge { get => _sizeBoostLarge; set => _sizeBoostLarge = Mathf.Max(0f, value); }
 
         public struct HubMetricSnapshot
         {
@@ -328,8 +332,26 @@ namespace CityTwin.Simulation
             bool nearHub = !t.Inactive && IsNearAnyHub(position, connRange + _hubConnectionRangeBonus);
             t.Connected = t.RoadConnections.Count > 0 || t.StopConnections.Count > 0 || nearHub;
             _placedTiles[idx] = t;
-            RecalculateMetrics();
+            // Moves arrive per tile, many times a frame with a full table: score them once at the end of the frame.
+            // This tile's own state (Connected, Inactive) is already up to date above.
+            _metricsDirty = true;
             return true;
+        }
+
+        private bool _metricsDirty;
+        private int _recalculations;
+
+        /// <summary>Score recalculations since the last call (debug log).</summary>
+        public int TakeRecalculationCount()
+        {
+            int n = _recalculations;
+            _recalculations = 0;
+            return n;
+        }
+
+        private void LateUpdate()
+        {
+            if (_metricsDirty) RecalculateMetrics();
         }
 
         public bool RemoveTile(string tileId)
@@ -409,6 +431,8 @@ namespace CityTwin.Simulation
 
         public void RecalculateMetrics()
         {
+            _metricsDirty = false;
+            _recalculations++;
             int hubCount;
             Vector2[] hubPositions;
 

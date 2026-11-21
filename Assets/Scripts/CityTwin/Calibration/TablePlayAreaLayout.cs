@@ -27,10 +27,16 @@ namespace CityTwin.Calibration
             }
         }
 
+        /// <summary>
+        /// Extra turn of the whole ring for a setup. The circle's four screens are quadrants and its tables (and
+        /// cameras) sit on the diagonals, so its games turn 45° to sit one per quadrant instead of across the seams.
+        /// </summary>
+        public static float LayoutTurn(TableSetup setup) => setup == TableSetups.Circle ? 45f : 0f;
+
         /// <summary>Root pivot that puts this wedge's circle centre on <paramref name="tableCenter"/>.</summary>
-        public static Vector2 PivotFor(int instanceId, Vector2 circleCenterInRoot, Vector2 tableCenter)
+        public static Vector2 PivotFor(int instanceId, Vector2 circleCenterInRoot, Vector2 tableCenter, float turn = 0f)
         {
-            var rot = Quaternion.Euler(0f, 0f, WedgeAngle(instanceId));
+            var rot = Quaternion.Euler(0f, 0f, WedgeAngle(instanceId) + turn);
             return tableCenter - (Vector2)(rot * (Vector3)circleCenterInRoot);
         }
 
@@ -38,8 +44,15 @@ namespace CityTwin.Calibration
         /// Move every running instance onto its wedge. Returns how many were moved.
         /// Does nothing for a one-play-area setup, so the pilot keeps the scene layout.
         /// </summary>
+        /// <summary>The ring of games after <see cref="Arrange"/>: its centre and outer radius in <see cref="RingRoot"/>'s
+        /// local space. Null root when the games aren't seated round one circle. Used to frame the ring tightly.</summary>
+        public static Transform RingRoot { get; private set; }
+        public static Vector2 RingCenterLocal { get; private set; }
+        public static float RingRadiusLocal { get; private set; }
+
         public static int Arrange(TableSetup setup, IReadOnlyList<GameInstanceRoot> roots)
         {
+            RingRoot = null;
             if (setup == null || roots == null || CountRunning(setup) < 2) return 0;
 
             GameInstanceRoot sample = null;
@@ -55,6 +68,11 @@ namespace CityTwin.Calibration
                 return 0;
             }
 
+            // Each game is enlarged about the middle of its own art, so the four fans reach further round the circle
+            // and the black gaps between them get narrower (scaling about the circle centre would keep the gaps).
+            float k = Mathf.Max(0.5f, WedgeScale);
+            Vector2 middle = ArtMiddleInRoot(sample, circleCenter);
+
             int placed = 0;
             var tableCenter = Vector2.zero;
             for (int i = 0; i < roots.Count; i++)
@@ -64,12 +82,27 @@ namespace CityTwin.Calibration
                 if (!setup.RunsPlayArea(root.InstanceId)) continue;
                 var rt = root.GetComponent<RectTransform>();
                 if (rt == null) continue;
-                rt.localRotation = Quaternion.Euler(0f, 0f, WedgeAngle(root.InstanceId));
-                rt.anchoredPosition = PivotFor(root.InstanceId, circleCenter, tableCenter);
+                float turn = LayoutTurn(setup);
+                var rot = Quaternion.Euler(0f, 0f, WedgeAngle(root.InstanceId) + turn);
+                rt.localRotation = rot;
+                rt.localScale = Vector3.one * k;
+                rt.anchoredPosition = PivotFor(root.InstanceId, circleCenter, tableCenter, turn) + (Vector2)(rot * (Vector3)((1f - k) * middle));
                 placed++;
             }
-            Debug.Log($"[TablePlayAreaLayout] {placed} play areas around the table (circle centre {circleCenter}, radius {radius:F0}). " +
-                      "Bottom+right share one projector, top+left the other.");
+            if (placed > 0)
+            {
+                // The table centre and the ring's outer edge in the sample root's (scaled) local space.
+                Vector2 tableInRoot = (circleCenter - (1f - k) * middle) / k;
+                Vector2 outward = (middle - circleCenter).sqrMagnitude > 1e-4f ? (middle - circleCenter).normalized : Vector2.down;
+                Vector2 outerEdge = circleCenter + outward * radius;
+                RingRoot = sample.transform;
+                RingCenterLocal = tableInRoot;
+                RingRadiusLocal = Vector2.Distance(outerEdge, tableInRoot);
+            }
+            string split = setup == TableSetups.Circle
+                ? "Four screens, one quadrant each, together one circle."
+                : "Bottom+right share one projector, top+left the other.";
+            Debug.Log($"[TablePlayAreaLayout] {placed} play areas around the table (circle centre {circleCenter}, radius {radius:F0}). {split}");
             return placed;
         }
 
@@ -93,11 +126,12 @@ namespace CityTwin.Calibration
             }
         }
 
-        // Playtest UI owns the pins, the clear zone and the restart button. Calibration is cloned under it at runtime.
+        // Playtest UI owns the pins, the clear zone, the restart button and the Skip Tutorial button. The group itself
+        // stays on so Skip Tutorial still shows during the tutorial; its other children are hidden by name. The
+        // calibration button is cloned next to Restart only while Restart is active, so it never appears here.
         private static bool IsSurroundingChrome(string name)
         {
-            return name == "Playtest UI"
-                || name == "Building Palette"
+            return name == "Building Palette"
                 || name == "Clear Drop Zone"
                 || name == "Restart Button"
                 || name == "Calibration Button"
@@ -186,6 +220,21 @@ namespace CityTwin.Calibration
             // The prefab root is built around this centre, so a fit that lands far away is the wrong edge.
             if (error > 40f || radius < 400f || radius > 4000f || center.magnitude > 800f) return false;
             return true;
+        }
+
+        /// <summary>
+        /// Size of each game on a multi-game table, about the middle of its own art. Above 1 narrows the black gaps
+        /// between the four fans. Changing it moves everything on the table: recheck projector corners and cameras.
+        /// </summary>
+        public static float WedgeScale = 1.077f;
+
+        // Middle of the play area art in the root's local space (the circle centre when there is no art).
+        private static Vector2 ArtMiddleInRoot(GameInstanceRoot root, Vector2 fallback)
+        {
+            var art = FindPlayAreaArt(root);
+            if (art == null) return fallback;
+            var rt = art.rectTransform;
+            return root.transform.InverseTransformPoint(rt.TransformPoint(rt.rect.center));
         }
 
         private static Image FindPlayAreaArt(GameInstanceRoot root)

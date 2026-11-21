@@ -867,10 +867,19 @@ namespace CityTwin.UI
 
         // ===================== Placement-hint ripple =====================
 
-        /// <summary>SKIP keeps the editor placement. The label hugs the word, and a rounded stroke — not the speech-balloon tail — is drawn to that same length.</summary>
+        // Where SKIP sits in game 1. Games 2-4 in the scene point at a second SKIP placed elsewhere (1055, 340), which
+        // lands outside the art in the ring, so every game puts its SKIP here.
+        private static readonly Vector2 SkipSpot = new Vector2(798.6f, -225.1f);
+
+        /// <summary>SKIP sits at the same spot in every game. The label hugs the word, and a rounded stroke — not the speech-balloon tail — is drawn to that same length.</summary>
         private void PlaceSkipBesideAndroid()
         {
             var rt = skipButton.transform as RectTransform;
+            if (rt != null)
+            {
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = SkipSpot;
+            }
             var label = skipButton.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label != null)
             {

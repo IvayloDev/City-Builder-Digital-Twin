@@ -60,7 +60,7 @@ namespace CityTwin.UI
         {
             // Cheap (a few material.SetFloat per surface) and lets inspector edits take
             // effect immediately while playing.
-            if (Application.isPlaying) Apply();
+            if (Application.isPlaying && LiquidSurface.EffectEnabled) Apply();
         }
 
 #if UNITY_EDITOR

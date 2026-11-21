@@ -8,7 +8,7 @@ using UnityEngine.UI;
 namespace CityTwin.Calibration
 {
     /// <summary>
-    /// Calibration mode (staff only; the audience never touches a keyboard). Ctrl+Shift+F4 opens the <see cref="CalibrationMenu"/> panel,
+    /// Calibration mode (staff only; the audience never touches a keyboard). Ctrl+Shift+C opens the <see cref="CalibrationMenu"/> panel,
     /// whose tabs are 1 Projector (output warp), 2 Camera (input mapping and jitter filter, see <see cref="SensorCalibrationTab"/>)
     /// and Table setup. Keyboard shortcuts do the same as the buttons, for staff standing at the table.
     /// The menu works on one play area at a time (Tab steps to the next): the Camera tab is that area's own camera,
@@ -152,7 +152,7 @@ namespace CityTwin.Calibration
             if (kb == null) return;
 
             if (_active) _menu.RunPending();
-            if (kb.ctrlKey.isPressed && kb.shiftKey.isPressed && kb.f4Key.wasPressedThisFrame)
+            if (kb.ctrlKey.isPressed && kb.shiftKey.isPressed && kb.cKey.wasPressedThisFrame)
             {
                 if (!_active) Open();
                 else if (HasUnsavedChanges) SetStatus("Unsaved changes: Enter = save & close, Esc = discard & close");
@@ -162,6 +162,7 @@ namespace CityTwin.Calibration
 
             HandleKeyboard(kb);
             if (!_active) return; // Enter / Esc may have closed calibration
+            _sensorTab.TintSelectedArea(true);
             if (_cameraTab) _sensorTab.Tick();
             if (_cameraTab && _sensorTab.IsCapturing) HandleTargetClick();
             if (!_setupPage && !_cameraTab) HandleMouse();
@@ -295,7 +296,7 @@ namespace CityTwin.Calibration
                 SetStatus(_editor.Target == CalibrationEditTarget.MeshNodes ? "Mesh mode: fine-tune nodes (M = back to corner points)" : "Corner points");
             }
             if (kb.backspaceKey.wasPressedThisFrame) _editor.ResetSelected();
-            if (kb.cKey.wasPressedThisFrame && Confirm(Key.C, "Press C again to flatten this projector's mesh")) FlattenMesh();
+            if (kb.cKey.wasPressedThisFrame && !kb.ctrlKey.isPressed && Confirm(Key.C, "Press C again to flatten this projector's mesh")) FlattenMesh();
             if (kb.zKey.wasPressedThisFrame && !_editor.Undo()) SetStatus("Nothing to undo");
 
             if (kb.bKey.wasPressedThisFrame) _editor.ToggleSeam();
@@ -336,6 +337,13 @@ namespace CityTwin.Calibration
             }
             _sensorTab.SelectArea(_sensorTab.SelectedIndex + direction, _cameraTab);
             SyncProjectorToArea();
+        }
+
+        /// <summary>Jump to a play area by its index in the area list (camera tab area buttons).</summary>
+        internal void SelectPlayArea(int index)
+        {
+            if (index == _sensorTab.SelectedIndex || index < 0 || index >= _sensorTab.Areas.Count) return;
+            StepPlayArea(index - _sensorTab.SelectedIndex);
         }
 
         private void SyncProjectorToArea()
@@ -662,11 +670,14 @@ namespace CityTwin.Calibration
 
         private void DrawOverlays()
         {
-            // Camera tab: black out the game so only the targets and the tiles the camera sees are projected.
-            var pattern = _cameraTab && !_setupPage ? TestPattern.Black : _pattern;
+            // Camera tab: black out the game; only the selected play area's outline (its real shape, from the same
+            // mask as the projector grid), the targets and the tiles the camera sees are projected.
+            var pattern = _cameraTab && !_setupPage ? TestPattern.MaskOutline : _pattern;
             if (_rig.Pattern != pattern) _rig.Pattern = pattern;
-            if (pattern == TestPattern.MaskedGrid) UpdateGameMasks();
-            string hud = _hudVisible ? BuildHud() : null;
+            if (pattern == TestPattern.MaskedGrid) UpdateGameMasks(null);
+            else if (pattern == TestPattern.MaskOutline) UpdateGameMasks(SelectedGameRoot());
+            bool arcs = BuildArcs();
+            string hud = _hudVisible ? BuildHud(arcs) : null;
             if (_cameraTab) { DrawCameraTabOverlays(hud); return; }
             for (int i = 0; i < _overlays.Count && i < _rig.Outputs.Count; i++)
             {
@@ -686,6 +697,7 @@ namespace CityTwin.Calibration
                     MeshColumns = output.Calibration.meshColumns,
                     OuterPoints = selected && target == CalibrationEditTarget.ControlPoints ? output.Calibration.projectorPoints : null,
                     HudText = selected ? hud : null,
+                    Arcs = arcs && i == _arcProjector ? _arcScratch : null,
                     HudFlipped = _hudFlipped,
                 });
             }
@@ -703,6 +715,7 @@ namespace CityTwin.Calibration
                     SelectedHandle = -1,
                     Markers = _markerScratch,
                     HudText = i == hudProjector ? hud : null,
+                    Arcs = _arcsThisFrame && i == _arcProjector ? _arcScratch : null,
                     HudFlipped = _hudFlipped,
                     HudAvoidUv = _sensorTab.HudAvoidUv(i),
                 });
@@ -723,6 +736,35 @@ namespace CityTwin.Calibration
             if (!c.HasMeshWarp) return;
             for (int i = 0; i < c.meshOffsets.Length; i++)
                 into.Add(ProjectionMath.MeshNodeProjectorUv(c, i));
+        }
+
+        private readonly List<ProjectorOverlay.ArcText> _arcScratch = new List<ProjectorOverlay.ArcText>();
+        private int _arcProjector = -1;
+        private bool _arcsThisFrame;
+
+        /// <summary>On a ring of games the area's name and the camera guide are laid along the selected play area's arc
+        /// (readable from that table) instead of in the flat banner.</summary>
+        private bool BuildArcs()
+        {
+            _arcsThisFrame = false;
+            if (!_hudVisible || _setupPage || _sensorTab.Areas.Count < 2 || _sensorTab.SelectedArea == null) return false;
+            string title = _sensorTab.SelectedArea.Name.ToUpperInvariant();
+            string guide = null;
+            if (_cameraTab)
+            {
+                guide = _sensorTab.BannerText();
+                if (guide.StartsWith("CAMERA: ")) guide = guide.Substring("CAMERA: ".Length);
+                guide = guide.ToUpperInvariant();
+            }
+            _arcsThisFrame = _sensorTab.TryBuildAreaArcs(title, guide, out _arcProjector, _arcScratch);
+            return _arcsThisFrame;
+        }
+
+        private string BuildHud(bool onArcs)
+        {
+            if (onArcs)
+                return Status != null ? Status.ToUpperInvariant() : null; // name and guide are on the arcs
+            return BuildHud();
         }
 
         private string BuildHud()
@@ -746,7 +788,14 @@ namespace CityTwin.Calibration
         /// Where each running game's play area art sits on the table, for the masked grid: the fan image's corners in
         /// table uv give an affine map from table uv to the sprite's texture uv. Rescanned once a second.
         /// </summary>
-        private void UpdateGameMasks()
+        private CityTwin.Core.GameInstanceRoot SelectedGameRoot()
+        {
+            var sensor = _sensorTab.SelectedArea?.Sensor;
+            return sensor != null ? sensor.GetComponentInParent<CityTwin.Core.GameInstanceRoot>(true) : null;
+        }
+
+        /// <param name="only">Just this game's play area (camera tab), or every running game when null.</param>
+        private void UpdateGameMasks(CityTwin.Core.GameInstanceRoot only)
         {
             if (Time.unscaledTime >= _nextMaskScan)
             {
@@ -762,6 +811,7 @@ namespace CityTwin.Calibration
             {
                 if (count >= ProjectorOutput.MaxGameMasks) break;
                 if (image == null || !image.isActiveAndEnabled || image.sprite == null) continue;
+                if (only != null && image.GetComponentInParent<CityTwin.Core.GameInstanceRoot>() != only) continue;
                 var sprite = image.sprite;
                 if (texture == null) texture = sprite.texture;
                 else if (sprite.texture != texture) continue; // one mask texture per pass
@@ -785,11 +835,17 @@ namespace CityTwin.Calibration
                 float det = e1.x * e2.y - e1.y * e2.x;
                 if (Mathf.Abs(det) < 1e-9f) continue;
                 // Rect uv (s, t) of a table uv: s = (e2.y dx - e2.x dy) / det, t = (e1.x dy - e1.y dx) / det, d = uv - p0.
+                // The rect shows the whole sprite, but its texture holds only the tight part (transparent border trimmed,
+                // Image pads it back in). Map the rect to the whole sprite's uv and sample only inside the trimmed part:
+                // mapping the rect onto the trimmed part blew the fan up ~1.2x and filled the gaps between the games.
                 Vector4 outer = UnityEngine.Sprites.DataUtility.GetOuterUV(sprite);
-                float su = outer.z - outer.x, sv = outer.w - outer.y;
+                var texSize = new Vector2(Mathf.Max(1, texture.width), Mathf.Max(1, texture.height));
+                Vector2 fullMin = (sprite.textureRect.position - sprite.textureRectOffset) / texSize;
+                Vector2 fullSize = sprite.rect.size / texSize;
+                float su = fullSize.x, sv = fullSize.y;
                 float sx = e2.y / det, sy = -e2.x / det, tx = -e1.y / det, ty = e1.x / det;
-                _maskA[count] = new Vector4(su * sx, su * sy, outer.x - su * (sx * p0.x + sy * p0.y), 0f);
-                _maskB[count] = new Vector4(sv * tx, sv * ty, outer.y - sv * (tx * p0.x + ty * p0.y), 0f);
+                _maskA[count] = new Vector4(su * sx, su * sy, fullMin.x - su * (sx * p0.x + sy * p0.y), 0f);
+                _maskB[count] = new Vector4(sv * tx, sv * ty, fullMin.y - sv * (tx * p0.x + ty * p0.y), 0f);
                 _maskRect[count] = outer;
                 count++;
             }

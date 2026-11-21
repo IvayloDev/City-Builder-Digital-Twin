@@ -18,6 +18,8 @@ namespace CityTwin.Calibration
         public SensorFilterSettings filter = new SensorFilterSettings();
         [Tooltip("The projector lighting this play area was moved after this fit, so the fit should be checked. The fit stays in use.")]
         public bool projectorMovedSinceFit;
+        [Tooltip("UDP port of the camera (Pi) feeding this play area, picked in the camera tab. 0 = the port in game_config.json.")]
+        public int inputPort;
 
         /// <summary>False until a capture has produced a mapping; raw coordinates are used until then.</summary>
         public bool IsFitted => pointCount >= 4 && mapping != null;

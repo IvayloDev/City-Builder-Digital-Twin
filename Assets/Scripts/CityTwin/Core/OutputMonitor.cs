@@ -5,15 +5,16 @@ using UnityEngine;
 namespace CityTwin.Core
 {
     /// <summary>
-    /// Puts the game's single main window full-screen on the output monitor (the projector) at that monitor's
-    /// native resolution. Deliberately avoids Unity's multi-display feature: secondary displays were rendered at
-    /// the main monitor's size, so a 1920x1080 projector showed a zoomed, cropped top-left corner.
+    /// Puts the game's single main window full-screen on one monitor at that monitor's native resolution.
+    /// Deliberately avoids Unity's multi-display feature: secondary displays were rendered at the main monitor's
+    /// size, so a 1920x1080 projector showed a zoomed, cropped top-left corner. Projector images leave over NDI
+    /// (<see cref="CityTwin.Calibration.ProjectionOutputRig"/>); this window is the operator view.
     ///
     /// Target, in order: launch option -outputMonitor N (1-based index in Unity's display layout; 0 = stay where
-    /// the window opened) or -outputMonitor &lt;part of the display name&gt;; otherwise the first display whose work area is
-    /// not at the virtual-screen origin (i.e. not the Windows primary display); otherwise the second display in the
-    /// layout. Never "the display we are not on": Unity reopens the window where it last was, so that toggled monitors
-    /// on every launch. Logs the layout and the choice. No effect in the Editor or with a single monitor.
+    /// the window opened) or -outputMonitor &lt;part of the display name&gt;; otherwise the display nearest the
+    /// virtual-screen origin (the main screen). Never "the display we are not on": Unity reopens
+    /// the window where it last was, so that toggled monitors on every launch. Logs the layout and the choice.
+    /// No effect in the Editor. A single monitor is already the main screen, so the window is left as it is.
     /// </summary>
     public class OutputMonitor : MonoBehaviour
     {
@@ -77,12 +78,17 @@ namespace CityTwin.Core
                 }
             }
 
-            // The Windows primary display sits at the virtual-screen origin; the projector is any other one.
+            // The Windows primary display is the one whose work area sits at (or nearest) the virtual-screen
+            // origin. A top taskbar shifts that origin by a few pixels; another monitor sits a whole screen away.
+            target = displays[0];
+            long best = long.MaxValue;
             foreach (var d in displays)
-                if (d.workArea.x != 0 || d.workArea.y != 0) { target = d; why = "first non-primary display"; return true; }
-
-            target = displays[1];
-            why = "second display in the layout";
+            {
+                long dx = d.workArea.x, dy = d.workArea.y;
+                long dist = dx * dx + dy * dy;
+                if (dist < best) { best = dist; target = d; }
+            }
+            why = "main screen";
             return true;
         }
 

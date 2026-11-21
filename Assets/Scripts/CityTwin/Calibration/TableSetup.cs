@@ -72,6 +72,14 @@ namespace CityTwin.Calibration
             new[] { 0, 1, 2, 3 },
             ProjectorCalibration.DefaultTwoProjectorLayout);
 
+        public static readonly TableSetup Circle = new TableSetup(
+            "circle",
+            "4 screens, 1 circle",
+            "Four screens, one circle: all four play areas sit around a single table. One NDI source, \"4 Games\", " +
+            "sends that circle after projector calibration. On the main window the same picture is packed into one square.",
+            new[] { 0, 1, 2, 3 },
+            ProjectorCalibration.DefaultFourScreenLayout);
+
         private static string _sessionChoice;
 
         // Fresh each Play session even with domain reload disabled; survives scene reloads within one run.
@@ -84,7 +92,7 @@ namespace CityTwin.Calibration
         /// <summary>Record an in-game switch so the scene reload picks it up even when a launch option names another setup.</summary>
         public static void ChooseForSession(TableSetup setup) => _sessionChoice = setup?.Id;
 
-        public static IReadOnlyList<TableSetup> All { get; } = new[] { Pilot, TestRig };
+        public static IReadOnlyList<TableSetup> All { get; } = new[] { Pilot, TestRig, Circle };
 
         /// <summary>Setup with this id (case-insensitive), or null.</summary>
         public static TableSetup Find(string id)

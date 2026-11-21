@@ -152,6 +152,44 @@ namespace CityTwin.Tests
         }
 
         [Test]
+        public void NdiFrame_SixteenByTenIs1920x1200()
+        {
+            ProjectionOutputRig.NdiFrameSize(1920, 16f / 10f, out int width, out int height);
+            Assert.That(width, Is.EqualTo(1920));
+            Assert.That(height, Is.EqualTo(1200));
+            Assert.That(width % 16, Is.EqualTo(0));
+            Assert.That(height % 8, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void FourScreenLayout_CoversTheCircleOnce()
+        {
+            var layout = ProjectorCalibration.DefaultFourScreenLayout();
+            Assert.That(layout.Count, Is.EqualTo(4));
+            int samples = 0;
+            for (int y = 0; y < 21; y++)
+                for (int x = 0; x < 21; x++)
+                {
+                    var uv = new Vector2(x / 20f, y / 20f);
+                    if (Vector2.Distance(uv, new Vector2(0.5f, 0.5f)) > 0.5f) continue;
+                    if (Mathf.Abs(uv.x - 0.5f) < 0.02f || Mathf.Abs(uv.y - 0.5f) < 0.02f) continue;
+                    int count = 0;
+                    for (int i = 0; i < layout.Count; i++)
+                        if (Lights(layout[i], uv)) count++;
+                    Assert.That(count, Is.EqualTo(1), $"uv={uv}");
+                    samples++;
+                }
+            Assert.That(samples, Is.GreaterThan(200));
+        }
+
+        [Test]
+        public void DefaultLayout_OpensOnTheMainDisplay()
+        {
+            foreach (var cal in ProjectorCalibration.DefaultTwoProjectorLayout())
+                Assert.That(cal.displayIndex, Is.EqualTo(0), cal.name);
+        }
+
+        [Test]
         public void GridTriangles_CountAndRange()
         {
             var tris = ProjectionMath.BuildGridTriangles(4, 3);

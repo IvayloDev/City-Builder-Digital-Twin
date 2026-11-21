@@ -101,6 +101,7 @@ namespace CityTwin.Calibration
                 new ProjectorCalibration
                 {
                     name = "Projector (play area 1)",
+                    displayIndex = 0,
                     viewport = new Rect(0f, 0f, 1f, 1f),
                     seamEnabled = false,
                     tablePoints = new[] { new Vector2(left, bottom), new Vector2(right, bottom), new Vector2(right, top), new Vector2(left, top) },
@@ -115,7 +116,7 @@ namespace CityTwin.Calibration
         /// the four game wedges (7-10 cm wide), so each game is lit by one projector and nothing needs blending:
         /// A gets the top and left games, B the bottom and right ones. Each frame reaches a little past the seam
         /// so the cut, not the frame edge, decides where the image stops.
-        /// Assumes one window spanning both outputs side by side. Calibration on site replaces the points.
+        /// Both frames open on the main window (display 0), side by side. Calibration on site replaces the points.
         /// </summary>
         public static List<ProjectorCalibration> DefaultTwoProjectorLayout()
         {
@@ -134,12 +135,72 @@ namespace CityTwin.Calibration
             return new List<ProjectorCalibration> { a, b };
         }
 
+        /// <summary>
+        /// Four screens, one circle. The square table image is split into quadrants that meet on x = 0.5 and y = 0.5.
+        /// Each frame is square, so four of them tile back into the circle with no stretch. The seam line points at
+        /// the quadrant (used to decide which screen a play area belongs to) but the cut is off: the frame edge is the join.
+        /// All four open on the main window; <see cref="CirclePreviewCells"/> packs them into one square.
+        /// </summary>
+        public static List<ProjectorCalibration> DefaultFourScreenLayout()
+        {
+            return new List<ProjectorCalibration>
+            {
+                Quadrant("Bottom left", 0f, 0f, 0.5f, 0.5f),
+                Quadrant("Bottom right", 0.5f, 0f, 1f, 0.5f),
+                Quadrant("Top left", 0f, 0.5f, 0.5f, 1f),
+                Quadrant("Top right", 0.5f, 0.5f, 1f, 1f),
+            };
+        }
+
+        /// <summary>
+        /// Viewports for <see cref="DefaultFourScreenLayout"/>, in that order, packed into the largest square that fits
+        /// the window. Each cell is square in pixels, and neighbouring cells share an edge.
+        /// </summary>
+        public static void CirclePreviewCells(float windowWidth, float windowHeight, Rect[] cells)
+        {
+            if (cells == null || cells.Length < 4) return;
+            float aspect = windowHeight > 1f ? windowWidth / windowHeight : 1f;
+            if (aspect <= 0f) aspect = 1f;
+            float squareW = aspect >= 1f ? 1f / aspect : 1f;
+            float squareH = aspect >= 1f ? 1f : aspect;
+            float cellW = squareW * 0.5f;
+            float cellH = squareH * 0.5f;
+            float x0 = (1f - squareW) * 0.5f;
+            float y0 = (1f - squareH) * 0.5f;
+            cells[0] = new Rect(x0, y0, cellW, cellH);
+            cells[1] = new Rect(x0 + cellW, y0, cellW, cellH);
+            cells[2] = new Rect(x0, y0 + cellH, cellW, cellH);
+            cells[3] = new Rect(x0 + cellW, y0 + cellH, cellW, cellH);
+        }
+
+        // One quadrant of the table, mapped onto the whole projector frame. Seam points at the quadrant; the cut stays off.
+        private static ProjectorCalibration Quadrant(string name, float x0, float y0, float x1, float y1)
+        {
+            var toward = new Vector2((x0 + x1) * 0.5f - 0.5f, (y0 + y1) * 0.5f - 0.5f).normalized;
+            return new ProjectorCalibration
+            {
+                name = name,
+                displayIndex = 0,
+                viewport = new Rect(x0, y0, x1 - x0, y1 - y0),
+                aspect = 1f,
+                seamEnabled = false,
+                seamNormal = toward,
+                seamOffset = Vector2.Dot(new Vector2(0.5f, 0.5f), toward),
+                tablePoints = new[]
+                {
+                    new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x1, y1), new Vector2(x0, y1),
+                },
+                projectorPoints = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) },
+            };
+        }
+
         // Frame bottom edge runs along the seam, overlap past it; frame top touches the far rim.
         private static ProjectorCalibration HalfTable(string name, Rect viewport, Vector2 center, Vector2 along, Vector2 outward, float overlap)
         {
             return new ProjectorCalibration
             {
                 name = name,
+                displayIndex = 0,
                 viewport = viewport,
                 tablePoints = new[]
                 {

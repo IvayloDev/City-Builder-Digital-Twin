@@ -14,6 +14,7 @@ namespace CityTwin.Tests
         {
             Assert.That(TableSetups.Find("TestRig"), Is.SameAs(TableSetups.TestRig));
             Assert.That(TableSetups.Find(" pilot "), Is.SameAs(TableSetups.Pilot));
+            Assert.That(TableSetups.Find("Circle"), Is.SameAs(TableSetups.Circle));
             Assert.That(TableSetups.Find("nope"), Is.Null);
             Assert.That(TableSetups.Find(null), Is.Null);
         }
@@ -60,8 +61,10 @@ namespace CityTwin.Tests
             Assert.That(TableSetups.Pilot.RunsPlayArea(0), Is.True);
             for (int i = 1; i < 4; i++) Assert.That(TableSetups.Pilot.RunsPlayArea(i), Is.False, $"game {i + 1}");
             for (int i = 0; i < 4; i++) Assert.That(TableSetups.TestRig.RunsPlayArea(i), Is.True, $"game {i + 1}");
+            for (int i = 0; i < 4; i++) Assert.That(TableSetups.Circle.RunsPlayArea(i), Is.True, $"circle game {i + 1}");
             Assert.That(TableSetups.Pilot.PlayAreaList, Is.EqualTo("1"));
             Assert.That(TableSetups.TestRig.PlayAreaList, Is.EqualTo("1, 2, 3, 4"));
+            Assert.That(TableSetups.Circle.PlayAreaList, Is.EqualTo("1, 2, 3, 4"));
         }
 
         [Test]
@@ -165,6 +168,40 @@ namespace CityTwin.Tests
             Vector2 dx = h.Apply(new Vector2(0.6f, 0.5f)) - h.Apply(new Vector2(0.5f, 0.5f));
             Vector2 dy = h.Apply(new Vector2(0.5f, 0.6f)) - h.Apply(new Vector2(0.5f, 0.5f));
             Assert.That(dx.x * 16f / (dy.y * 10f), Is.EqualTo(1f).Within(1e-3f));
+        }
+
+        [Test]
+        public void CircleLayout_FourSquareScreensTileIntoOneCircle()
+        {
+            var layout = TableSetups.Circle.CreateDefaultProjectors();
+            Assert.That(layout.Count, Is.EqualTo(4));
+            var cells = new Rect[4];
+            ProjectorCalibration.CirclePreviewCells(1920f, 1080f, cells);
+
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.That(layout[i].displayIndex, Is.EqualTo(0), layout[i].name);
+                Assert.That(layout[i].aspect, Is.EqualTo(1f).Within(1e-5f), layout[i].name);
+                Assert.That(layout[i].seamEnabled, Is.False, layout[i].name);
+                Assert.That(layout[i].TryGetTableToProjector(out _), Is.True, layout[i].name);
+                float pixelW = cells[i].width * 1920f;
+                float pixelH = cells[i].height * 1080f;
+                Assert.That(pixelW, Is.EqualTo(pixelH).Within(0.05f), "cell " + i);
+            }
+
+            // Neighbouring cells share an edge, and the block is one square centred in the window.
+            Assert.That(cells[0].xMax, Is.EqualTo(cells[1].x).Within(1e-5f));
+            Assert.That(cells[0].yMax, Is.EqualTo(cells[2].y).Within(1e-5f));
+            Assert.That(cells[1].xMax, Is.EqualTo(cells[3].xMax).Within(1e-5f));
+            Assert.That(cells[2].yMax, Is.EqualTo(cells[3].yMax).Within(1e-5f));
+            Assert.That(cells[0].x, Is.EqualTo(1f - cells[3].xMax).Within(1e-4f));
+            Assert.That(cells[0].y, Is.EqualTo(1f - cells[3].yMax).Within(1e-4f));
+
+            // Each quadrant of the circle belongs to one screen.
+            Assert.That(PlayAreaLayout.ProjectorFor(new Vector2(0.25f, 0.25f), layout), Is.EqualTo(0));
+            Assert.That(PlayAreaLayout.ProjectorFor(new Vector2(0.75f, 0.25f), layout), Is.EqualTo(1));
+            Assert.That(PlayAreaLayout.ProjectorFor(new Vector2(0.25f, 0.75f), layout), Is.EqualTo(2));
+            Assert.That(PlayAreaLayout.ProjectorFor(new Vector2(0.75f, 0.75f), layout), Is.EqualTo(3));
         }
 
         [Test]

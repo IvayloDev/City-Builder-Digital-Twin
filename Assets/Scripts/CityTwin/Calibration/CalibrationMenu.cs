@@ -43,12 +43,13 @@ namespace CityTwin.Calibration
         private static readonly Color Muted = new Color(0.66f, 0.71f, 0.79f);
         private static readonly Color Warning = new Color(1f, 0.76f, 0.25f);
         private static readonly Color Good = new Color(0.36f, 0.92f, 0.5f);
+        private static readonly Color Bad = new Color(1f, 0.42f, 0.42f);
 
         private readonly ProjectionCalibrationController _controller;
         private readonly ProjectionOutputRig _rig;
         private readonly SensorCalibrationTab _sensors;
         private readonly List<Texture2D> _textures = new List<Texture2D>();
-        private GUIStyle _panel, _card, _title, _section, _label, _labelLine, _areaLabel, _muted, _mutedLine, _tab, _tabActive, _button, _buttonActive, _primary, _danger, _sliderTrack, _sliderThumb;
+        private GUIStyle _panel, _card, _title, _section, _label, _labelLine, _areaLabel, _areaMuted, _muted, _mutedLine, _tab, _tabActive, _button, _buttonActive, _primary, _danger, _sliderTrack, _sliderThumb;
         private Texture2D _white;
         private Vector2 _scroll;
         private int _dock; // 0 centred, -1 left, +1 right
@@ -62,6 +63,8 @@ namespace CityTwin.Calibration
         private Vector2 _placedPixels; // top-left in window pixels, so A- and A+ don't move the panel
         private float _width = PanelWidth;
         private float _userHeight; // 0 = follow the content
+        private float _quitArmedUntil = -1f;
+        private bool _turned; // half turn on four tables; off by default, staff flip it with the 180° button
         private int _blueFrame = -1;
         private int _followArea = int.MinValue;
         private bool _spawnOk;
@@ -126,22 +129,8 @@ namespace CityTwin.Calibration
             float maxHeight = screenH - Margin * 2f;
             float width = Mathf.Min(_width, screenW - Margin * 2f);
             float height = Mathf.Min(_userHeight > 0f ? Mathf.Max(_userHeight, MinPanelHeight) : WantedHeight + RoundingSlack, maxHeight);
-            if (FourTables)
-            {
-                int areaIndex = _sensors != null ? _sensors.SelectedIndex : int.MinValue;
-                if (areaIndex != _followArea)
-                {
-                    _followArea = areaIndex;
-                    _placed = false;
-                }
-                if (!_placed && TrySpawnScreen(out Rect spawn))
-                {
-                    return new Rect(
-                        spawn.center.x / scale - width * 0.5f,
-                        spawn.center.y / scale - height * 0.5f,
-                        width, height);
-                }
-            }
+            // The panel is only on the PC screen, so it stays where it is (or where staff dragged it) and does not
+            // jump to the selected play area.
             if (_placed)
             {
                 return new Rect(
@@ -256,9 +245,11 @@ namespace CityTwin.Calibration
         }
 
         // 180° about the panel centre: same footprint, readable from the far side of a four-table wedge.
+        private bool Turned => FourTables && _turned;
+
         private void PushMatrix(float scale, Rect panel)
         {
-            if (!FourTables)
+            if (!Turned)
             {
                 GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
                 return;
@@ -383,7 +374,7 @@ namespace CityTwin.Calibration
             var tall = GUILayout.Height(CompactButtonHeight);
             if (session.IsClearingTable)
             {
-                GUILayout.Label("CLEAR THE TABLE", _label, tall);
+                GUILayout.Label("CLEAR THIS AREA", _label, tall);
             }
             else
             {
@@ -473,7 +464,7 @@ namespace CityTwin.Calibration
         {
             Vector2 delta = (ScreenMouse() - _pressScreen) / Mathf.Max(0.01f, scale);
             // After the half turn the grabbed edge is the opposite side of the layout rect.
-            if (FourTables && (_resizeX != 0 || _resizeY != 0))
+            if (Turned && (_resizeX != 0 || _resizeY != 0))
                 delta = -delta;
             Rect r = _pressRect;
             float screenW = Screen.width / scale, screenH = Screen.height / scale;
@@ -565,6 +556,7 @@ namespace CityTwin.Calibration
 
         private void LoadPlacement()
         {
+            _turned = PlayerPrefs.GetInt(PrefsPrefix + "Turned", 0) == 1;
             if (PlayerPrefs.GetInt(PrefsPrefix + "Placed", 0) != 1) return;
             _placed = true;
             _placedPixels = new Vector2(PlayerPrefs.GetFloat(PrefsPrefix + "X", 0f), PlayerPrefs.GetFloat(PrefsPrefix + "Y", 0f));
@@ -579,6 +571,7 @@ namespace CityTwin.Calibration
             PlayerPrefs.SetFloat(PrefsPrefix + "Y", _placedPixels.y);
             PlayerPrefs.SetFloat(PrefsPrefix + "Width", _width);
             PlayerPrefs.SetFloat(PrefsPrefix + "Height", _userHeight);
+            PlayerPrefs.SetInt(PrefsPrefix + "Turned", _turned ? 1 : 0);
             PlayerPrefs.Save();
         }
 
@@ -601,6 +594,8 @@ namespace CityTwin.Calibration
             var small = GUILayout.Height(TitleBarHeight - 10f);
             if (GUILayout.Button("A-", _button, GUILayout.Width(44f), small)) Later(() => _sizeFactor = Mathf.Max(0.6f, _sizeFactor - 0.1f));
             if (GUILayout.Button("A+", _button, GUILayout.Width(44f), small)) Later(() => _sizeFactor = Mathf.Min(2f, _sizeFactor + 0.1f));
+            if (FourTables && GUILayout.Button("180°", _turned ? _buttonActive : _button, GUILayout.Width(64f), small))
+                Later(() => { _turned = !_turned; SavePlacement(); });
             if (GUILayout.Button("HIDE", _button, GUILayout.Width(76f), small)) Later(() => _controller.TextVisible = false);
             GUILayout.EndHorizontal();
             GUILayout.Space(6f);
@@ -617,7 +612,8 @@ namespace CityTwin.Calibration
                 Later(_controller.ToggleSetupTab);
             GUILayout.EndHorizontal();
             GUILayout.Space(8f);
-            if (!_controller.SetupTabOpen) DrawAreaSwitcher();
+            // The camera tab picks its area with the area buttons of its sensor card instead.
+            if (!_controller.SetupTabOpen && !_controller.CameraTabOpen) DrawAreaSwitcher();
         }
 
         private void DrawAreaSwitcher()
@@ -692,6 +688,8 @@ namespace CityTwin.Calibration
             }
 
             var sensor = cameras[Mathf.Clamp(_sensors.SelectedIndex, 0, cameras.Count - 1)];
+            DrawInputCard();
+            DrawPiCard();
             BeginCard($"CAMERA {sensor.SensorIndex + 1}");
             if (_sensors.IsFitted)
             {
@@ -715,6 +713,210 @@ namespace CityTwin.Calibration
             if (_sensors.IsFitted && GUILayout.Button("CLEAR", _danger, GUILayout.Height(RowHeight))) Later(() => _sensors.RequestClearFit());
             GUILayout.EndHorizontal();
             EndCard();
+        }
+
+        // The four Raspberry Pis: on the network? tracker running? tiles seen. Restart / reboot over SSH (PiControl).
+        private readonly float[] _rebootArmedUntil = new float[SensorInputPorts.Count];
+        private float _rebootAllArmedUntil = -1f;
+
+        private void DrawPiCard()
+        {
+            var pis = PiControl.Instance;
+            pis.Tick();
+            pis.StampResults();
+            float now = Time.unscaledTime;
+            var small = GUILayout.Height(36f);
+            BeginCard("SENSORS (RASPBERRY PI)");
+            foreach (var pi in pis.Pis)
+            {
+                PiStatus(pi, out string status, out Color color);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"SENSOR {pi.Input + 1} · PI .{pi.Address.Substring(pi.Address.LastIndexOf('.') + 1)}", _label, GUILayout.Width(190f));
+                var previous = GUI.contentColor;
+                GUI.contentColor = color;
+                GUILayout.Label(status, _label);
+                GUI.contentColor = previous;
+                GUILayout.EndHorizontal();
+
+                string tiles = pi.Tiles < 0 ? "NO GAME ON THIS SENSOR" : $"{pi.Tiles} TILE{(pi.Tiles == 1 ? "" : "S")} · {pi.MessagesPerSecond:0} MSG/S";
+                GUILayout.Label(tiles, _muted);
+
+                GUILayout.BeginHorizontal();
+                bool canAct = pi.Busy == null && pi.Reach == PiControl.Reach.Online;
+                bool wasEnabled = GUI.enabled;
+                GUI.enabled = wasEnabled && canAct;
+                int input = pi.Input;
+                if (GUILayout.Button("RESTART TRACKER", _button, small)) Later(() => pis.RestartTracker(input));
+                bool armed = now < _rebootArmedUntil[input];
+                if (GUILayout.Button(armed ? "SURE? REBOOT" : "REBOOT PI", armed ? _danger : _button, small))
+                {
+                    if (armed) { _rebootArmedUntil[input] = -1f; Later(() => pis.Reboot(input)); }
+                    else _rebootArmedUntil[input] = now + 3f;
+                }
+                GUI.enabled = wasEnabled;
+                GUILayout.EndHorizontal();
+                GUILayout.Space(6f);
+            }
+
+            GUILayout.BeginHorizontal();
+            bool allArmed = now < _rebootAllArmedUntil;
+            if (GUILayout.Button("RESTART ALL TRACKERS", _button, small))
+                Later(() => { for (int i = 0; i < pis.Pis.Length; i++) if (pis.Pis[i].Reach == PiControl.Reach.Online) pis.RestartTracker(i); });
+            if (GUILayout.Button(allArmed ? "SURE? REBOOT ALL" : "REBOOT ALL PIS", _danger, small))
+            {
+                if (allArmed)
+                {
+                    _rebootAllArmedUntil = -1f;
+                    Later(() => { for (int i = 0; i < pis.Pis.Length; i++) if (pis.Pis[i].Reach == PiControl.Reach.Online) pis.Reboot(i); });
+                }
+                else _rebootAllArmedUntil = now + 3f;
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Label("RESTART if a camera stops seeing tiles. REBOOT if that doesn't help (back in about a minute).", _muted);
+            EndCard();
+        }
+
+        /// <summary>One line of state for a Pi, and its colour.</summary>
+        public static void PiStatus(PiControl.Pi pi, out string text, out Color color)
+        {
+            if (pi.Busy != null) { text = pi.Busy + "…"; color = Warning; return; }
+            if (pi.Result != null) { text = pi.Result; color = pi.Result == "RESTARTED" || pi.Result.StartsWith("REBOOTING") ? Good : Bad; return; }
+            switch (pi.Reach)
+            {
+                case PiControl.Reach.Offline: text = "OFF THE NETWORK"; color = Bad; return;
+                case PiControl.Reach.Unknown: text = "CHECKING…"; color = Muted; return;
+            }
+            switch (pi.Tracker)
+            {
+                case PiControl.Tracker.Running: text = "TRACKING"; color = Good; return;
+                case PiControl.Tracker.RunningCameraView: text = "CAMERA VIEW OPEN"; color = Warning; return;
+                case PiControl.Tracker.Stopped: text = "TRACKER STOPPED"; color = Bad; return;
+                case PiControl.Tracker.NoAccess: text = "NO SSH ACCESS"; color = Bad; return;
+                default: text = "ONLINE, CHECKING…"; color = Muted; return;
+            }
+        }
+
+        // Play areas on top, sensors (cameras / Pis) underneath, a line from each area to the sensor that feeds it.
+        // Pick an area, then the sensor whose tile count rises when a tile is put in that (red) area.
+        private readonly Rect[] _areaRects = new Rect[SensorInputPorts.Count];
+        private readonly Rect[] _sensorRects = new Rect[SensorInputPorts.Count];
+
+        private void DrawInputCard()
+        {
+            var areas = _sensors.Areas;
+            int selectedInput = _sensors.SelectedInput;
+            int areaCount = Mathf.Min(areas.Count, SensorInputPorts.Count);
+            BeginCard("PLAY AREA \u2192 SENSOR");
+            bool repaint = Event.current.type == EventType.Repaint;
+
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < areaCount; i++)
+            {
+                int index = i;
+                bool active = i == _sensors.SelectedIndex;
+                if (GUILayout.Button($"AREA {areas[i].Sensor.SensorIndex + 1}", Choice(active), GUILayout.Height(RowHeight)) && !active)
+                    Later(() => _controller.SelectPlayArea(index));
+                if (repaint) _areaRects[i] = GUILayoutUtility.GetLastRect();
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(64f); // the wires
+
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < SensorInputPorts.Count; i++)
+            {
+                int input = i;
+                bool active = i == selectedInput;
+                if (GUILayout.Button($"SENSOR {i + 1}", Choice(active), GUILayout.Height(RowHeight)) && !active)
+                    Later(() => _sensors.AssignInput(input));
+                if (repaint) _sensorRects[i] = GUILayoutUtility.GetLastRect();
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < SensorInputPorts.Count; i++)
+            {
+                int tiles = _sensors.TilesOnInput(i);
+                string text = tiles < 0 ? "UNUSED" : $"{tiles} TILE{(tiles == 1 ? "" : "S")}";
+                var previous = GUI.contentColor;
+                if (tiles > 0) GUI.contentColor = Good;
+                GUILayout.Label(text, _areaMuted, GUILayout.ExpandWidth(true));
+                GUI.contentColor = previous;
+            }
+            GUILayout.EndHorizontal();
+
+            if (repaint)
+            {
+                // The selected area's trace is drawn last so it sits on top.
+                for (int pass = 0; pass < 2; pass++)
+                    for (int i = 0; i < areaCount; i++)
+                    {
+                        bool selected = i == _sensors.SelectedIndex;
+                        if (selected != (pass == 1)) continue;
+                        int input = SensorInputPorts.InputOf(areas[i].Sensor.ListenPort);
+                        if (input < 0) continue;
+                        // Leave an area just left of its middle and enter a sensor just right of its middle, so a trace
+                        // going down a column never runs on top of another one; each trace has its own horizontal lane.
+                        Vector2 from = new Vector2(_areaRects[i].center.x - 10f, _areaRects[i].yMax + 2f);
+                        Vector2 to = new Vector2(_sensorRects[input].center.x + 10f, _sensorRects[input].yMin - 2f);
+                        float laneY = from.y + 14f + 11f * i;
+                        DrawTrace(from, to, laneY, selected ? Accent : Muted, selected ? 4f : 3f);
+                    }
+            }
+
+            GUILayout.Label(selectedInput >= 0
+                ? $"SENSOR {selectedInput + 1} = PI {SensorInputPorts.PiAddressOf(selectedInput)} \u00b7 PORT {SensorInputPorts.PortOf(selectedInput)} \u00b7 KEYS 1-4"
+                : "PICK THE SENSOR FOR THIS AREA (KEYS 1-4)", _muted);
+            EndCard();
+        }
+
+        // A circuit-board trace: down from the area, a 45° bend into its lane, across, another bend, down into the
+        // sensor, with a solder pad at each end and a via at each bend.
+        private void DrawTrace(Vector2 from, Vector2 to, float laneY, Color color, float width)
+        {
+            float dx = to.x - from.x;
+            float bend = Mathf.Min(8f, Mathf.Abs(dx) * 0.5f, laneY - from.y, to.y - laneY);
+            float dir = Mathf.Sign(dx);
+            if (Mathf.Abs(dx) < 1f || bend < 1f)
+            {
+                DrawWire(from, new Vector2(from.x, laneY), color, width);
+                DrawWire(new Vector2(from.x, laneY), new Vector2(to.x, laneY), color, width);
+                DrawWire(new Vector2(to.x, laneY), to, color, width);
+            }
+            else
+            {
+                var p1 = new Vector2(from.x, laneY - bend);
+                var p2 = new Vector2(from.x + dir * bend, laneY);
+                var p3 = new Vector2(to.x - dir * bend, laneY);
+                var p4 = new Vector2(to.x, laneY + bend);
+                DrawWire(from, p1, color, width);
+                DrawWire(p1, p2, color, width);
+                DrawWire(p2, p3, color, width);
+                DrawWire(p3, p4, color, width);
+                DrawWire(p4, to, color, width);
+            }
+            DrawPad(from, color, width);
+            DrawPad(to, color, width);
+        }
+
+        private void DrawPad(Vector2 at, Color color, float width)
+        {
+            float outer = width * 3f;
+            DrawRect(new Rect(at.x - outer * 0.5f, at.y - outer * 0.5f, outer, outer), color);
+            float inner = width;
+            DrawRect(new Rect(at.x - inner * 0.5f, at.y - inner * 0.5f, inner, inner), new Color(0f, 0f, 0f, 0.85f));
+        }
+
+        // A straight line of small squares: no rotation, so it stays put inside the scroll view and the 180\u00b0 turn.
+        private void DrawWire(Vector2 from, Vector2 to, Color color, float width)
+        {
+            float length = Vector2.Distance(from, to);
+            int steps = Mathf.Max(1, Mathf.CeilToInt(length / (width * 0.6f)));
+            for (int i = 0; i <= steps; i++)
+            {
+                Vector2 p = Vector2.Lerp(from, to, i / (float)steps);
+                DrawRect(new Rect(p.x - width * 0.5f, p.y - width * 0.5f, width, width), color);
+            }
         }
 
         private void Warn(string text)
@@ -758,6 +960,17 @@ namespace CityTwin.Calibration
             EndCard();
 
             if (_sensors.Sensors.Count > 0) DrawFilterCard();
+
+            // Quits the whole game: every play area, every window, the process. Two clicks, so a stray tap can't end a session.
+            BeginCard("GAME");
+            bool armed = Time.unscaledTime < _quitArmedUntil;
+            if (GUILayout.Button(armed ? "CLICK AGAIN TO QUIT" : "QUIT GAME", _danger, GUILayout.Height(RowHeight)))
+            {
+                if (armed) Later(() => GameQuit.QuitNow("calibration menu"));
+                else _quitArmedUntil = Time.unscaledTime + 3f;
+            }
+            GUILayout.Label("ALT+F4 ALSO QUITS FROM ANY WINDOW", _muted);
+            EndCard();
         }
 
         private void DrawFooter()
@@ -832,6 +1045,7 @@ namespace CityTwin.Calibration
             _labelLine = new GUIStyle(_label) { wordWrap = false };
             _mutedLine = new GUIStyle(_muted) { wordWrap = false };
             _areaLabel = new GUIStyle(_labelLine) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            _areaMuted = new GUIStyle(_muted) { alignment = TextAnchor.MiddleCenter, wordWrap = false, normal = { textColor = Color.white } };
 
             _button = Button(Control, ControlHover, Color.white, FontStyle.Normal);
             _buttonActive = Button(Accent * 0.72f + Color.black * 0.28f, Accent, Color.white, FontStyle.Bold);

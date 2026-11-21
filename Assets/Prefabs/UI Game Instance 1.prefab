@@ -11593,7 +11593,7 @@ MonoBehaviour:
   useInstancePort: 1
   useLocalTestingFallback: 1
   localTestingBuildingId: garden
-  removeGraceSeconds: 0.66
+  removeGraceSeconds: 1
   addConfirmSeconds: 0
   _instanceRoot: {fileID: 5377118116814582998}
   _receiver: {fileID: 2119547827653478819}

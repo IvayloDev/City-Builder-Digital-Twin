@@ -82,9 +82,15 @@ namespace CityTwin.UI
             if (buildingSpawner != null) buildingSpawner.OnTileSpawned -= HandleTileSpawned;
         }
 
+        /// <summary>
+        /// Master switch for the water (liquid ripple) effect. On. Set false to drop it (the map then shows its normal
+        /// material) if it costs too many frames with a full table.
+        /// </summary>
+        public static bool EffectEnabled = true;
+
         private void Start()
         {
-            if (!Setup())
+            if (!EffectEnabled || !Setup())
                 enabled = false;
         }
 
@@ -204,7 +210,7 @@ namespace CityTwin.UI
         /// <summary>Manually register any transform (e.g. a hub) as a surface disturber.</summary>
         public void AddInteractor(GameObject go)
         {
-            if (go != null) _interactors.Add(NewInteractor(go));
+            if (go != null && enabled) _interactors.Add(NewInteractor(go));
         }
 
         /// <summary>Static interactors don't hum constantly — each one emits a short ripple "blip"
@@ -225,6 +231,7 @@ namespace CityTwin.UI
         /// Radius is relative to the tuned splat radius, so it scales with the surface's look.</summary>
         public void Splash(Vector3 worldPos, float radiusMultiplier = 3f, float strength = 2.5f, float duration = 1.5f)
         {
+            if (!enabled) return;
             _bursts.Add(new SplashBurst
             {
                 worldPos = worldPos,
