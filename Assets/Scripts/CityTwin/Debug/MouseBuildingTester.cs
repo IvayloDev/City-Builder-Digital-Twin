@@ -219,7 +219,8 @@ public class MouseBuildingTester : MonoBehaviour
         if (_awaitingImport && ConfigFileIO.TryTakeImport(out string importedJson))
         {
             _awaitingImport = false;
-            _lastSaveOk = coordinator != null && coordinator.ImportConfigDebug(importedJson);
+            _lastSaveOk = false;
+            ApplyToAllGames(() => _lastSaveOk |= coordinator != null && coordinator.ImportConfigDebug(importedJson));
             _lastSaveMessage = _lastSaveOk
                 ? $"Imported config  ({System.DateTime.Now:HH:mm:ss})"
                 : "Import failed (bad JSON?) - see console.";
@@ -809,10 +810,11 @@ public class MouseBuildingTester : MonoBehaviour
                 if (selectedDef.BaseValues != null)
                 {
                     var bv = selectedDef.BaseValues;
-                    changed |= DrawSlider("Environment", "This building's Environment contribution.", bv.environment, -100f, 100f, v => bv.environment = v);
-                    changed |= DrawSlider("Economy", "This building's Economy contribution.", bv.economy, -100f, 100f, v => bv.economy = v);
-                    changed |= DrawSlider("Health & Safety", "This building's Health/Safety contribution.", bv.healthSafety, -100f, 100f, v => bv.healthSafety = v);
-                    changed |= DrawSlider("Culture & Edu", "This building's Culture/Education contribution.", bv.cultureEdu, -100f, 100f, v => bv.cultureEdu = v);
+                    string selId = selectedDef.Id; // each game edits its own copy of this building
+                    changed |= DrawSlider("Environment", "This building's Environment contribution.", bv.environment, -100f, 100f, v => { var x = BaseValuesFor(selId); if (x != null) x.environment = v; });
+                    changed |= DrawSlider("Economy", "This building's Economy contribution.", bv.economy, -100f, 100f, v => { var x = BaseValuesFor(selId); if (x != null) x.economy = v; });
+                    changed |= DrawSlider("Health & Safety", "This building's Health/Safety contribution.", bv.healthSafety, -100f, 100f, v => { var x = BaseValuesFor(selId); if (x != null) x.healthSafety = v; });
+                    changed |= DrawSlider("Culture & Edu", "This building's Culture/Education contribution.", bv.cultureEdu, -100f, 100f, v => { var x = BaseValuesFor(selId); if (x != null) x.cultureEdu = v; });
                 }
             }
 
@@ -1289,9 +1291,11 @@ public class MouseBuildingTester : MonoBehaviour
                 "QOL value where the next band begins.",
                 bands[i].max, 0, 100, v =>
                 {
-                    v = Mathf.Clamp(v, bands[idx].min, bands[idx + 1].max);
-                    bands[idx].max = v;
-                    bands[idx + 1].min = v;
+                    var b = configLoader != null && configLoader.Config != null ? configLoader.Config.EndMessages : null;
+                    if (b == null || idx + 1 >= b.Length || b[idx] == null || b[idx + 1] == null) return;
+                    v = Mathf.Clamp(v, b[idx].min, b[idx + 1].max);
+                    b[idx].max = v;
+                    b[idx + 1].min = v;
                 });
         }
     }
@@ -1338,27 +1342,64 @@ public class MouseBuildingTester : MonoBehaviour
         return next;
     }
 
-    private static bool DrawSlider(string label, string description, float current, float min, float max, System.Action<float> setter)
+    private bool DrawSlider(string label, string description, float current, float min, float max, System.Action<float> setter)
     {
         float next = DrawSliderRaw(label, description, current, min, max, current.ToString("F2"));
         if (!Mathf.Approximately(next, current))
         {
-            setter(next);
+            ApplyToAllGames(() => setter(next));
             return true;
         }
         return false;
     }
 
-    private static bool DrawIntSlider(string label, string description, int current, int min, int max, System.Action<int> setter)
+    private bool DrawIntSlider(string label, string description, int current, int min, int max, System.Action<int> setter)
     {
         float next = DrawSliderRaw(label, description, current, min, max, current.ToString("0"));
         int rounded = Mathf.RoundToInt(next);
         if (rounded != current)
         {
-            setter(rounded);
+            ApplyToAllGames(() => setter(rounded));
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Each running game has its own config menu, coordinator, engine and spawner; the CONFIG button opens only one of
+    /// them. Run an edit on this game, then once more with this menu pointed at every other running game, so a change
+    /// shows live on the whole table instead of on one game only.
+    /// </summary>
+    // The building's score block in the config of the game this menu currently points at.
+    private BuildingDefinition.MetricValues BaseValuesFor(string buildingId)
+    {
+        var defs = configLoader != null && configLoader.Config != null ? configLoader.Config.Buildings : null;
+        if (defs == null) return null;
+        foreach (var def in defs)
+            if (def != null && def.Id == buildingId) return def.BaseValues;
+        return null;
+    }
+
+    private void ApplyToAllGames(System.Action apply)
+    {
+        apply();
+        var own = (coordinator, simulationEngine, configLoader, buildingSpawner, inactivityPopup);
+        foreach (var other in FindObjectsByType<MouseBuildingTester>(FindObjectsSortMode.None))
+        {
+            if (other == this || !other.isActiveAndEnabled) continue;
+            coordinator = other.coordinator;
+            simulationEngine = other.simulationEngine;
+            configLoader = other.configLoader;
+            buildingSpawner = other.buildingSpawner;
+            inactivityPopup = other.inactivityPopup;
+            try
+            {
+                apply();
+                if (simulationEngine != null) simulationEngine.RecalculateMetrics();
+            }
+            catch (System.Exception e) { Debug.LogException(e, other); }
+            finally { (coordinator, simulationEngine, configLoader, buildingSpawner, inactivityPopup) = own; }
+        }
     }
 }
 
