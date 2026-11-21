@@ -133,6 +133,7 @@ public class MouseBuildingTester : MonoBehaviour
     private Texture2D _pickerRingTexture;
     private bool _advancedOpen;
     private string _lastSaveMessage;
+    private float _restoreArmedUntil = -1f;
     private bool _lastSaveOk = true;
     private bool _awaitingImport;
     private ProjectionOutputRig _projectionRig;
@@ -678,6 +679,7 @@ public class MouseBuildingTester : MonoBehaviour
                                 v => coordinator.SetTileScaleDebug(v));
                     }
                 }
+                DrawBuildingLook();
             }
             else
             {
@@ -799,6 +801,7 @@ public class MouseBuildingTester : MonoBehaviour
                 changed |= DrawHaloSizeSlider("Halo - Medium", BuildingSpawner.HaloSizeMedium);
                 changed |= DrawHaloSizeSlider("Halo - Large", BuildingSpawner.HaloSizeLarge);
             }
+            DrawBuildingLook();
 
             // Selected building (picked in the left panel): the 4 scores. Halo is tuned by size above.
             if (selectedDef != null &&
@@ -1158,13 +1161,32 @@ public class MouseBuildingTester : MonoBehaviour
     private void DrawSaveRow()
     {
         GUILayout.BeginVertical(GUI.skin.box);
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("Save to file", GUILayout.Height(26f), GUILayout.Width(96f)))
+        var saveStyle = new GUIStyle(GUI.skin.button) { fontStyle = FontStyle.Bold, fontSize = 14 };
+        saveStyle.normal.textColor = new Color(0.45f, 1f, 0.55f);
+        if (GUILayout.Button("SAVE CONFIG", saveStyle, GUILayout.Height(34f)))
         {
             _lastSaveOk = coordinator != null && coordinator.SaveConfigDebug();
             _lastSaveMessage = _lastSaveOk
                 ? $"Saved to game_config.json  ({System.DateTime.Now:HH:mm:ss})"
                 : (coordinator == null ? "No coordinator found - cannot save." : "Save failed (on web use Export) - see console.");
+        }
+        GUILayout.BeginHorizontal();
+        bool restoreArmed = Time.unscaledTime < _restoreArmedUntil;
+        if (GUILayout.Button(restoreArmed ? "Sure? Restore" : "Restore defaults", GUILayout.Height(26f), GUILayout.Width(120f)))
+        {
+            if (!restoreArmed)
+            {
+                _restoreArmedUntil = Time.unscaledTime + 3f;
+            }
+            else
+            {
+                _restoreArmedUntil = -1f;
+                _lastSaveOk = false;
+                ApplyToAllGames(() => _lastSaveOk |= coordinator != null && coordinator.RestoreDefaultsDebug());
+                _lastSaveMessage = _lastSaveOk
+                    ? $"Defaults restored on every game  ({System.DateTime.Now:HH:mm:ss}). SAVE CONFIG to keep them."
+                    : "No game_config.default.json found - nothing restored.";
+            }
         }
         if (GUILayout.Button("Export", GUILayout.Height(26f), GUILayout.Width(80f)))
         {
@@ -1199,6 +1221,53 @@ public class MouseBuildingTester : MonoBehaviour
             GUILayout.Label(_lastSaveMessage, msgStyle);
         }
         GUILayout.EndVertical();
+    }
+
+    /// <summary>
+    /// Building look (cosmetic only, saved with SAVE CONFIG): icons or colour dots, the marker size per building size,
+    /// the colour dot size and the halo intensity. None of these change reach or scores.
+    /// </summary>
+    private void DrawBuildingLook()
+    {
+        if (buildingSpawner == null || !DrawFoldout("Building look", "Cosmetic only: icons or colour dots, marker sizes, halo strength. SAVE CONFIG to keep.", true))
+            return;
+
+        GUILayout.BeginHorizontal();
+        bool colourOnly = buildingSpawner.MarkerColourOnly;
+        if (GUILayout.Toggle(!colourOnly, "Icons", GUI.skin.button, GUILayout.Height(24f)) && colourOnly)
+            ApplyToAllGames(() => SetLook(c: false));
+        if (GUILayout.Toggle(colourOnly, "Colours only", GUI.skin.button, GUILayout.Height(24f)) && !colourOnly)
+            ApplyToAllGames(() => SetLook(c: true));
+        GUILayout.EndHorizontal();
+
+        DrawSlider("Marker size - Small", "Visual size of small buildings' icon / dot. Does not change reach.",
+            buildingSpawner.GetMarkerScaleForSize(BuildingSpawner.HaloSizeSmall), BuildingSpawner.MarkerScaleMin, BuildingSpawner.MarkerScaleMax,
+            v => SetLook(small: v));
+        DrawSlider("Marker size - Medium", "Visual size of medium buildings' icon / dot. Does not change reach.",
+            buildingSpawner.GetMarkerScaleForSize(BuildingSpawner.HaloSizeMedium), BuildingSpawner.MarkerScaleMin, BuildingSpawner.MarkerScaleMax,
+            v => SetLook(medium: v));
+        DrawSlider("Marker size - Large", "Visual size of large buildings' icon / dot. Does not change reach.",
+            buildingSpawner.GetMarkerScaleForSize(BuildingSpawner.HaloSizeLarge), BuildingSpawner.MarkerScaleMin, BuildingSpawner.MarkerScaleMax,
+            v => SetLook(large: v));
+        DrawSlider("Colour dot size", "Colours-only mode: size of the colour dot (on top of the marker size).",
+            buildingSpawner.ColourDotScale, BuildingSpawner.MarkerScaleMin, BuildingSpawner.MarkerScaleMax,
+            v => SetLook(dot: v));
+        DrawSlider("Halo intensity", "Opacity of the coloured radius around each building (0 = invisible, 1 = full). Warnings stay full.",
+            buildingSpawner.HaloIntensity, 0f, 1f,
+            v => SetLook(halo: v));
+    }
+
+    // Change one look setting on the game this menu currently points at (ApplyToAllGames swaps it) and keep the rest.
+    private void SetLook(bool? c = null, float? small = null, float? medium = null, float? large = null, float? dot = null, float? halo = null)
+    {
+        if (buildingSpawner == null) return;
+        var s = buildingSpawner;
+        s.SetMarkerLook(c ?? s.MarkerColourOnly,
+            small ?? s.GetMarkerScaleForSize(BuildingSpawner.HaloSizeSmall),
+            medium ?? s.GetMarkerScaleForSize(BuildingSpawner.HaloSizeMedium),
+            large ?? s.GetMarkerScaleForSize(BuildingSpawner.HaloSizeLarge),
+            dot ?? s.ColourDotScale,
+            halo ?? s.HaloIntensity);
     }
 
     private bool DrawHaloSizeSlider(string label, string sizeKey)

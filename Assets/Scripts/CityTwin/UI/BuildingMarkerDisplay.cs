@@ -49,6 +49,10 @@ namespace CityTwin.UI
         [SerializeField] private float labelGlowBoost = 1.8f;
 
         private float _combinedHaloScale = 1f;
+        private bool _colourOnly;
+        private float _markerScale = 1f;
+        private float _haloIntensity = 1f;
+        private static Sprite _dotSprite;
         private float _pulsePhase;
 
         private static readonly Color DisconnectedColor = new Color(1f, 0f, 0.4f, 0.95f); // #ff0066
@@ -184,7 +188,65 @@ namespace CityTwin.UI
             }
 
             ApplyHaloColorState();
+            ApplyLook();
         }
+
+        /// <summary>
+        /// Marker look (cosmetic, set from the config menu): the building icon, or a plain dot in the building's colour.
+        /// <paramref name="markerScale"/> sizes the icon or dot only, never the halo or the reach.
+        /// </summary>
+        public void SetLook(bool colourOnly, float markerScale, float haloIntensity = 1f)
+        {
+            _colourOnly = colourOnly;
+            _markerScale = Mathf.Max(0.05f, markerScale);
+            _haloIntensity = Mathf.Clamp01(haloIntensity);
+            ApplyLook();
+            ApplyHaloColorState();
+        }
+
+        private void ApplyLook()
+        {
+            if (icon == null) return;
+            icon.rectTransform.localScale = new Vector3(_markerScale, _markerScale, 1f);
+            if (_colourOnly)
+            {
+                Color c = _hasConfiguredHaloColor ? _configuredHaloColor : Color.white;
+                c.a = 1f;
+                icon.sprite = DotSprite();
+                icon.preserveAspect = true;
+                icon.color = c;
+            }
+            else
+            {
+                var entry = visualConfig != null && !string.IsNullOrEmpty(_currentBuildingId) ? visualConfig.GetEntry(_currentBuildingId) : null;
+                if (entry != null && entry.sprite != null) icon.sprite = entry.sprite;
+                icon.color = Color.white;
+            }
+        }
+
+        /// <summary>Soft-edged white disc (cached), tinted per building in colour-only mode.</summary>
+        private static Sprite DotSprite()
+        {
+            if (_dotSprite != null) return _dotSprite;
+            const int size = 128;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[size * size];
+            float c = (size - 1) * 0.5f, r = size * 0.5f - 2f;
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
+                    px[y * size + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(r - d) * 255));
+                }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            _dotSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            _dotSprite.name = "BuildingColourDot";
+            return _dotSprite;
+        }
+
+        /// <summary>The building this marker shows (set by SetBuilding).</summary>
+        public string BuildingId => _currentBuildingId;
 
         public void SetPlacementInvalid(bool isInvalid, Color invalidColor)
         {
@@ -312,7 +374,10 @@ namespace CityTwin.UI
                     haloImage.color = DisconnectedColor;
                     return;
                 default:
-                    haloImage.color = _hasConfiguredHaloColor ? _configuredHaloColor : Color.white;
+                    // Normal state only: the red / grey warning halos stay at full strength.
+                    Color c = _hasConfiguredHaloColor ? _configuredHaloColor : Color.white;
+                    c.a *= _haloIntensity;
+                    haloImage.color = c;
                     return;
             }
         }

@@ -34,6 +34,9 @@ namespace CityTwin.UI
         private readonly Dictionary<string, GameObject> _spawned = new Dictionary<string, GameObject>();
         // Cosmetic scale multiplier applied to every placed marker (from config scoring.tileScale).
         private float _tileScale = 1f;
+        // Building look (cosmetic, config menu): icons or colour dots, and the marker size per impact size.
+        private bool _markerColourOnly;
+        private float _markerScaleSmall = 1f, _markerScaleMedium = 1f, _markerScaleLarge = 1f, _colourDotScale = 1.5f, _haloIntensity = 0.55f;
         private Vector3 _prefabBaseScale = Vector3.one;
         private bool _capturedPrefabScale;
         // Halo multiplier is keyed by building size (Small/Medium/Large), shared across all buildings of that size.
@@ -151,6 +154,7 @@ namespace CityTwin.UI
             {
                 display.SetBuilding(pose.BuildingId);
                 display.SetRuntimeHaloMultiplier(GetDebugHaloScale(pose.BuildingId));
+                display.SetLook(_markerColourOnly, MarkerScaleFor(pose.BuildingId), _haloIntensity);
             }
 
             _spawned[engineTileId] = instance;
@@ -334,6 +338,42 @@ namespace CityTwin.UI
             return u > 0 ? instanceName.Substring(0, u) : null;
         }
 
+        public const float MarkerScaleMin = 0.2f;
+        public const float MarkerScaleMax = 4f;
+
+        public bool MarkerColourOnly => _markerColourOnly;
+        public float ColourDotScale => _colourDotScale;
+        public float HaloIntensity => _haloIntensity;
+
+        /// <summary>Visual marker size for a size class ("Small"/"Medium"/"Large").</summary>
+        public float GetMarkerScaleForSize(string size)
+        {
+            if (size == HaloSizeLarge) return _markerScaleLarge;
+            if (size == HaloSizeMedium) return _markerScaleMedium;
+            return _markerScaleSmall;
+        }
+
+        /// <summary>Set the building look (icons or colour dots, per-size marker size, dot size) and apply it to every marker.</summary>
+        public void SetMarkerLook(bool colourOnly, float small, float medium, float large, float dotScale, float haloIntensity)
+        {
+            _markerColourOnly = colourOnly;
+            _markerScaleSmall = Mathf.Clamp(small > 0f ? small : 1f, MarkerScaleMin, MarkerScaleMax);
+            _markerScaleMedium = Mathf.Clamp(medium > 0f ? medium : 1f, MarkerScaleMin, MarkerScaleMax);
+            _markerScaleLarge = Mathf.Clamp(large > 0f ? large : 1f, MarkerScaleMin, MarkerScaleMax);
+            _colourDotScale = Mathf.Clamp(dotScale > 0f ? dotScale : 1f, MarkerScaleMin, MarkerScaleMax);
+            _haloIntensity = Mathf.Clamp01(haloIntensity);
+            if (contentRoot == null) return;
+            foreach (var display in contentRoot.GetComponentsInChildren<BuildingMarkerDisplay>(true))
+                display.SetLook(_markerColourOnly, MarkerScaleFor(display.BuildingId), _haloIntensity);
+        }
+
+        private float MarkerScaleFor(string buildingId)
+        {
+            string size = !string.IsNullOrEmpty(buildingId) && _sizeByBuildingId.TryGetValue(buildingId, out var s) ? s : HaloSizeSmall;
+            float scale = GetMarkerScaleForSize(size);
+            return _markerColourOnly ? scale * _colourDotScale : scale;
+        }
+
         private void ApplyDebugHaloScaleToSpawnedMarkers()
         {
             bool touched = false;
@@ -369,7 +409,11 @@ namespace CityTwin.UI
             instance.name = "SimTile_" + buildingId;
             instance.transform.localScale = _prefabBaseScale * _tileScale;
             var display = instance.GetComponentInChildren<BuildingMarkerDisplay>(true);
-            if (display != null) display.SetBuilding(buildingId);
+            if (display != null)
+            {
+                display.SetBuilding(buildingId);
+                display.SetLook(_markerColourOnly, MarkerScaleFor(buildingId), _haloIntensity);
+            }
             // A tile lies on top of the projection: draw above the game overlays (start screen, top bar).
             var canvas = instance.GetComponent<Canvas>();
             if (canvas == null) canvas = instance.AddComponent<Canvas>();

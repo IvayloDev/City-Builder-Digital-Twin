@@ -125,6 +125,18 @@ namespace CityTwin.Config
             /// <summary>Visual scale multiplier applied to every placed building tile/marker.
             /// Purely cosmetic (does not change scoring reach); 1 = prefab default.</summary>
             public float tileScale = 1f;
+            /// <summary>Building look: false = building icons, true = colour dots only (each building's colour, no icon).
+            /// Purely cosmetic.</summary>
+            public bool markerColourOnly = false;
+            /// <summary>Visual size of the building marker (icon or colour dot) per impact size. Cosmetic: reach and
+            /// scoring come from the halo, not from this.</summary>
+            public float markerScaleSmall = 1f;
+            public float markerScaleMedium = 1f;
+            public float markerScaleLarge = 1f;
+            /// <summary>Size of the colour dot in colour-only mode, on top of the per-size marker scale.</summary>
+            public float colourDotScale = 1.5f;
+            /// <summary>Opacity of the coloured halo (radius) around each building, 0..1. Cosmetic; warning colours stay full.</summary>
+            public float haloIntensity = 0.55f;
             /// <summary>Pillar weight for per-hub QOL weighted average.</summary>
             public float qolWeightEnv = 1f;
             public float qolWeightEco = 1f;

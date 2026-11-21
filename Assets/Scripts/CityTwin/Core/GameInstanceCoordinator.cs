@@ -42,6 +42,8 @@ namespace CityTwin.Core
 
         private readonly Dictionary<string, string> _oscToEngineTileId = new Dictionary<string, string>();
         private readonly HashSet<string> _overBudgetTiles = new HashSet<string>();
+        // Last pose of each tile shown as over budget (by tile id), so it can still be placed once money frees up.
+        private readonly Dictionary<string, TilePose> _overBudgetPoses = new Dictionary<string, TilePose>();
         // Tiles that sat on the table while the tutorial locked it (e.g. the language-select tile);
         // they must move before they count as a placement.
         private readonly Dictionary<string, Vector2> _parkedTilePositions = new Dictionary<string, Vector2>();
@@ -158,6 +160,9 @@ namespace CityTwin.Core
                 cfg.Scoring != null ? cfg.Scoring.haloMultiplierMedium : 1f,
                 cfg.Scoring != null ? cfg.Scoring.haloMultiplierLarge : 1f);
             buildingSpawner?.SetTileScale(cfg.Scoring != null ? cfg.Scoring.tileScale : 1f);
+            if (cfg.Scoring != null)
+                buildingSpawner?.SetMarkerLook(cfg.Scoring.markerColourOnly, cfg.Scoring.markerScaleSmall,
+                    cfg.Scoring.markerScaleMedium, cfg.Scoring.markerScaleLarge, cfg.Scoring.colourDotScale, cfg.Scoring.haloIntensity);
 
             simulationEngine?.SetConfig(cfg.Scoring, cfg.Accessibility);
 
@@ -247,6 +252,7 @@ namespace CityTwin.Core
             tileTracking?.ClearSessions();
             _oscToEngineTileId.Clear();
             _overBudgetTiles.Clear();
+            _overBudgetPoses.Clear();
             _parkedTilePositions.Clear();
             _parkedDuringTutorial.Clear();
             foreach (var pin in _parkedPins.Values) if (pin != null) Destroy(pin.gameObject);
@@ -292,6 +298,7 @@ namespace CityTwin.Core
             var cfg = configLoader != null ? configLoader.Config : null;
             if (cfg != null && cfg.Budget != null) cfg.Budget.startingBudget = amount;
             Budget = amount;
+            RetryOverBudgetTiles();
         }
 
         /// <summary>Starting budget from config (stable; not the live spent-down budget).</summary>
@@ -385,6 +392,13 @@ namespace CityTwin.Core
             return configLoader.ExportToJson();
         }
 
+        /// <summary>Debug/playtest: load game_config.default.json and apply it live. Not saved until Save config.</summary>
+        public bool RestoreDefaultsDebug()
+        {
+            string json = configLoader != null ? configLoader.ReadDefaultsJson() : null;
+            return !string.IsNullOrEmpty(json) && configLoader.ImportFromJson(json);
+        }
+
         /// <summary>Debug/playtest: import a config JSON string and apply it live (rebuilds via OnConfigLoaded).</summary>
         public bool ImportConfigDebug(string json)
         {
@@ -408,6 +422,12 @@ namespace CityTwin.Core
                 cfg.Scoring.haloMultiplierMedium = buildingSpawner.GetDebugHaloScaleForSize(BuildingSpawner.HaloSizeMedium);
                 cfg.Scoring.haloMultiplierLarge = buildingSpawner.GetDebugHaloScaleForSize(BuildingSpawner.HaloSizeLarge);
                 cfg.Scoring.tileScale = buildingSpawner.TileScale;
+                cfg.Scoring.markerColourOnly = buildingSpawner.MarkerColourOnly;
+                cfg.Scoring.markerScaleSmall = buildingSpawner.GetMarkerScaleForSize(BuildingSpawner.HaloSizeSmall);
+                cfg.Scoring.markerScaleMedium = buildingSpawner.GetMarkerScaleForSize(BuildingSpawner.HaloSizeMedium);
+                cfg.Scoring.markerScaleLarge = buildingSpawner.GetMarkerScaleForSize(BuildingSpawner.HaloSizeLarge);
+                cfg.Scoring.colourDotScale = buildingSpawner.ColourDotScale;
+                cfg.Scoring.haloIntensity = buildingSpawner.HaloIntensity;
             }
         }
 
@@ -734,6 +754,7 @@ namespace CityTwin.Core
             {
                 if (_overBudgetTiles.Contains(engineId))
                 {
+                    _overBudgetPoses[pose.TileId] = pose;
                     buildingSpawner?.MoveBuilding(pose, engineId);
                     return;
                 }
@@ -778,6 +799,7 @@ namespace CityTwin.Core
                 string overBudgetId = $"ob:{pose.TileId}:{++_overBudgetCounter}";
                 _oscToEngineTileId[pose.TileId] = overBudgetId;
                 _overBudgetTiles.Add(overBudgetId);
+                _overBudgetPoses[pose.TileId] = pose;
                 buildingSpawner?.SpawnBuilding(pose, overBudgetId);
                 buildingSpawner?.SetMarkerOverBudget(overBudgetId, true);
                 buildingSpawner?.SetMarkerConnectionState(overBudgetId, MarkerConnectionState.Inactive);
@@ -920,6 +942,7 @@ namespace CityTwin.Core
                 if (_overBudgetTiles.Remove(engineId))
                 {
                     _oscToEngineTileId.Remove(oscTileId);
+                    _overBudgetPoses.Remove(oscTileId);
                     buildingSpawner?.RemoveBuilding(engineId);
                     return;
                 }
@@ -930,7 +953,40 @@ namespace CityTwin.Core
                 simulationEngine.RemoveTile(engineId);
                 placementOverlapValidator?.RemoveTile(engineId);
                 RefundBudgetForBuilding(buildingId);
+                RetryOverBudgetTiles();
             }
+        }
+
+        /// <summary>
+        /// Money came back (a building was lifted): place over-budget tiles that are now affordable. A tile lifted and put
+        /// down elsewhere arrives as a new tile while the old one is still counted for the removal grace (~1 s), so the
+        /// new spot was charged before the refund and showed "budget depleted" with the money back on the readout.
+        /// </summary>
+        private void RetryOverBudgetTiles()
+        {
+            if (_overBudgetPoses.Count == 0) return;
+            foreach (var pose in new List<TilePose>(_overBudgetPoses.Values))
+            {
+                if (!_oscToEngineTileId.TryGetValue(pose.TileId, out string overBudgetId) || !_overBudgetTiles.Contains(overBudgetId))
+                {
+                    _overBudgetPoses.Remove(pose.TileId);
+                    continue;
+                }
+                if (PriceOf(pose.BuildingId) > Budget) continue;
+                _overBudgetTiles.Remove(overBudgetId);
+                _oscToEngineTileId.Remove(pose.TileId);
+                _overBudgetPoses.Remove(pose.TileId);
+                buildingSpawner?.RemoveBuilding(overBudgetId);
+                OnTileUpdated(pose); // placed for real now: charged, scored, connected
+            }
+        }
+
+        private int PriceOf(string buildingId)
+        {
+            if (configLoader?.Config?.Buildings == null || string.IsNullOrEmpty(buildingId)) return 0;
+            foreach (var b in configLoader.Config.Buildings)
+                if (b != null && b.Id == buildingId) return b.Price;
+            return 0;
         }
 
         private void PushHubIndicators()

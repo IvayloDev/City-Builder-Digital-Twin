@@ -369,6 +369,9 @@ namespace CityTwin.Config
             try
             {
                 string path = Path.Combine(Application.streamingAssetsPath, configPath);
+                // The first save keeps the shipped config as the "defaults" that Restore defaults goes back to.
+                if (File.Exists(path) && !File.Exists(DefaultsPath))
+                    File.Copy(path, DefaultsPath, false);
                 if (File.Exists(path))
                     File.Copy(path, path + ".bak", true);
                 File.WriteAllText(path, json);
@@ -379,6 +382,21 @@ namespace CityTwin.Config
                 Debug.LogError($"[GameConfigLoader] SaveToFile failed: {e}");
                 return false;
             }
+#endif
+        }
+
+        /// <summary>The defaults file next to the config: game_config.json -> game_config.default.json.</summary>
+        private string DefaultsPath => Path.Combine(Application.streamingAssetsPath,
+            Path.Combine(Path.GetDirectoryName(configPath) ?? string.Empty, Path.GetFileNameWithoutExtension(configPath) + ".default.json"));
+
+        /// <summary>The defaults config JSON (shipped game_config.default.json), or null when there is none.</summary>
+        public string ReadDefaultsJson()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return null;
+#else
+            try { return File.Exists(DefaultsPath) ? File.ReadAllText(DefaultsPath) : null; }
+            catch (Exception e) { Debug.LogWarning($"[GameConfigLoader] Reading defaults failed: {e.Message}"); return null; }
 #endif
         }
 
