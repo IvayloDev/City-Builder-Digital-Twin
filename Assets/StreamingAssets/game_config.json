@@ -126,7 +126,7 @@
             "category": "Economy",
             "impactSize": "Small",
             "importance": 0.699999988079071,
-            "price": 100,
+            "price": 150,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 5.0,
@@ -141,7 +141,7 @@
             "category": "Economy",
             "impactSize": "Medium",
             "importance": 0.6000000238418579,
-            "price": 200,
+            "price": 300,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 7.0,
@@ -156,7 +156,7 @@
             "category": "Economy",
             "impactSize": "Large",
             "importance": 0.5,
-            "price": 500,
+            "price": 600,
             "baseValues": {
                 "environment": -2.5,
                 "economy": 10.0,
@@ -171,7 +171,7 @@
             "category": "HealthSafety",
             "impactSize": "Small",
             "importance": 0.8999999761581421,
-            "price": 150,
+            "price": 100,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 0.800000011920929,
@@ -186,7 +186,7 @@
             "category": "HealthSafety",
             "impactSize": "Medium",
             "importance": 0.8999999761581421,
-            "price": 300,
+            "price": 200,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 1.0,
@@ -201,7 +201,7 @@
             "category": "HealthSafety",
             "impactSize": "Large",
             "importance": 1.0,
-            "price": 600,
+            "price": 500,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 1.5,
@@ -246,7 +246,7 @@
             "category": "CultureEdu",
             "impactSize": "Medium",
             "importance": 0.800000011920929,
-            "price": 250,
+            "price": 520,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 1.7999999523162842,
@@ -261,7 +261,7 @@
             "category": "CultureEdu",
             "impactSize": "Large",
             "importance": 0.6000000238418579,
-            "price": 520,
+            "price": 250,
             "baseValues": {
                 "environment": 0.0,
                 "economy": 2.5,
