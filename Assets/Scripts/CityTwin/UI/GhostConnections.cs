@@ -26,7 +26,7 @@ namespace CityTwin.UI
         [SerializeField] private Color color = new Color(1f, 0.25f, 0.55f, 1f);
         [Tooltip("Strength of the line; it fades out over its last part.")]
         [SerializeField, Range(0f, 1f)] private float alpha = 0.85f;
-        [SerializeField, Range(1f, 16f)] private float width = 6f;
+        [SerializeField, Range(1f, 16f)] private float width = 7f;
         [SerializeField, Range(2f, 60f)] private float dashLength = 16f;
         [SerializeField, Range(2f, 60f)] private float gapLength = 10f;
         [Tooltip("How fast the dashes march outward (units per second).")]
@@ -38,7 +38,7 @@ namespace CityTwin.UI
         [SerializeField, Range(0f, 1f)] private float reachMax = 0.9f;
         [Tooltip("Seconds for one stretch-and-fall-back.")]
         [SerializeField, Range(0.3f, 6f)] private float reachPeriod = 1.8f;
-        [Tooltip("Lines start at the building's reach (its halo edge), and never closer to its centre than this (covers the icon).")]
+        [Tooltip("Lines start this far from the building centre (just outside the icon), cross the halo and reach out across the gap beyond it.")]
         [SerializeField] private float startOffset = 40f;
         [Tooltip("Seconds to fade in when a building turns out unconnected.")]
         [SerializeField, Range(0f, 2f)] private float fadeInSeconds = 0.4f;
@@ -77,6 +77,8 @@ namespace CityTwin.UI
         {
             if (_engine == null || _spawner == null || _spawner.ContentRoot == null) return;
             if (!EnsureGraphic()) return;
+            // On top of the buildings too, so the dashes show across the coloured halo (they start outside the icon).
+            if (_graphic.transform.GetSiblingIndex() != _graphic.transform.parent.childCount - 1) _graphic.transform.SetAsLastSibling();
 
             float now = Time.unscaledTime;
             _graphic.Lines.Clear();
@@ -107,17 +109,18 @@ namespace CityTwin.UI
 
                 float reach = ReachOf(s.BuildingId);
                 FindTargets(s.Position, Mathf.Max(minSearchRange, reach * searchRangeMultiplier), graph, hubs);
-                float start = Mathf.Max(startOffset, reach); // from the halo edge: that is where its reach ends
+                float start = startOffset; // from the icon's edge, through the halo, out across the gap
                 Color c = color;
                 c.a = alpha * strength;
                 for (int t = 0; t < _targets.Count; t++)
                 {
                     var (target, dist) = _targets[t];
-                    if (dist <= start + 4f) continue;
+                    if (dist <= Mathf.Max(start, reach) + 4f) continue;
                     Vector2 dir = (target - s.Position) / dist;
                     // Across the gap between its reach and the target, never all the way: the gap left is why.
                     Vector2 from = s.Position + dir * start;
-                    Vector2 to = s.Position + dir * (start + (dist - start) * reach01);
+                    float edge = Mathf.Max(start, reach); // where its reach ends
+                    Vector2 to = s.Position + dir * (edge + (dist - edge) * reach01);
                     _graphic.Lines.Add(new DashedLinesGraphic.Line { From = from, To = to, Color = c });
                 }
             }
@@ -191,7 +194,7 @@ namespace CityTwin.UI
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
-            // Above the map (the game's art is an earlier sibling) and under the buildings, which are spawned after it.
+            // Above the map and the buildings (kept last in LateUpdate as buildings are spawned).
             rt.SetAsLastSibling();
             _graphic = go.AddComponent<DashedLinesGraphic>();
             _graphic.raycastTarget = false;
