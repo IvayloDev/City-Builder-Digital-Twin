@@ -50,6 +50,7 @@ namespace CityTwin.UI
         private readonly List<string> _stale = new List<string>();
         private readonly HashSet<string> _present = new HashSet<string>();
         private readonly List<(Vector2 target, float dist)> _targets = new List<(Vector2, float)>();
+        private string _lastReport;
 
         private void Awake()
         {
@@ -110,6 +111,7 @@ namespace CityTwin.UI
                 }
             }
 
+            Report(states.Count, _present.Count, _graphic.Lines.Count);
             _stale.Clear();
             foreach (var id in _seen.Keys) if (!_present.Contains(id)) _stale.Add(id);
             foreach (var id in _stale) _seen.Remove(id);
@@ -119,6 +121,16 @@ namespace CityTwin.UI
             _graphic.GapLength = gapLength;
             _graphic.Phase = now * marchSpeed;
             _graphic.SetVerticesDirty();
+        }
+
+        // One log line whenever the picture changes, so "I see nothing" can be told apart: no buildings, all connected,
+        // or unconnected but nothing near enough to reach for.
+        private void Report(int buildings, int unconnected, int lines)
+        {
+            string report = $"[GhostConnections] {name}: {buildings} building(s), {unconnected} unconnected, {lines} ghost line(s)";
+            if (report == _lastReport) return;
+            _lastReport = report;
+            Debug.Log(report, this);
         }
 
         // The building's connection reach: its halo radius when the engine resolves it, else the road connect range.
@@ -161,9 +173,13 @@ namespace CityTwin.UI
             var go = new GameObject("GhostConnections", typeof(RectTransform), typeof(CanvasRenderer));
             var rt = (RectTransform)go.transform;
             rt.SetParent(root, false);
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = Vector2.zero;
-            rt.anchoredPosition = Vector2.zero;
+            // Stretched over the whole content root (a zero-size rect can be culled by masks); the centre pivot keeps the
+            // local origin on the root's centre, where the engine's positions start.
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
             rt.SetAsFirstSibling();
             _graphic = go.AddComponent<DashedLinesGraphic>();
             _graphic.raycastTarget = false;
