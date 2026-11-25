@@ -725,6 +725,11 @@ namespace CityTwin.Calibration
                 spoutResources = resources;
                 return resources;
             }
+#if UNITY_EDITOR
+            // Play mode in the Editor: the scene isn't always run through SpoutResourcesInjector, so load the package asset.
+            spoutResources = UnityEditor.AssetDatabase.LoadAssetAtPath<Klak.Spout.SpoutResources>("Packages/jp.keijiro.klak.spout/Editor/SpoutResources.asset");
+            if (spoutResources != null) return spoutResources;
+#endif
             return null;
         }
 
