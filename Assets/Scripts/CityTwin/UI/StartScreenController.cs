@@ -147,10 +147,10 @@ namespace CityTwin.UI
         }
 
         /// <summary>True when a tile at this TUIO position lies on the target (e.g. the tutorial's SKIP), like the language buttons.</summary>
-        public bool IsTileOver(RectTransform target, Vector2 tuioPosition)
+        public bool IsTileOver(RectTransform target, Vector2 tuioPosition, float padding = 0f)
         {
             if (target == null || tableRoot == null) return false;
-            return IsPointInside(target, OscToTableLocal(tuioPosition));
+            return IsPointInside(target, OscToTableLocal(tuioPosition), padding);
         }
 
         private Vector2 OscToTableLocal(Vector2 oscPos)
@@ -170,14 +170,16 @@ namespace CityTwin.UI
             return new Vector2(pos.x * size.x, pos.y * size.y);
         }
 
-        private bool IsPointInside(RectTransform target, Vector2 pointInTableLocal)
+        private bool IsPointInside(RectTransform target, Vector2 pointInTableLocal, float padding = 0f)
         {
             if (target == null || tableRoot == null) return false;
 
-            // tableLocal -> world -> targetLocal, then rect-contains
+            // tableLocal -> world -> targetLocal, then rect-contains (grown by padding, in the target's units)
             Vector3 world = tableRoot.TransformPoint(new Vector3(pointInTableLocal.x, pointInTableLocal.y, 0f));
             Vector3 local3 = target.InverseTransformPoint(world);
-            return target.rect.Contains(new Vector2(local3.x, local3.y));
+            Rect r = target.rect;
+            if (padding > 0f) r = new Rect(r.xMin - padding, r.yMin - padding, r.width + 2f * padding, r.height + 2f * padding);
+            return r.Contains(new Vector2(local3.x, local3.y));
         }
 
         public void StartWithLanguage(string languageCode)

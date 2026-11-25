@@ -49,8 +49,9 @@ namespace CityTwin.Core
         private readonly Dictionary<string, Vector2> _parkedTilePositions = new Dictionary<string, Vector2>();
         // Stand-in pins showing physical tiles that lie on the table while it is locked (not yet counted).
         private readonly Dictionary<string, RectTransform> _parkedPins = new Dictionary<string, RectTransform>();
-        // Tiles put down while the tutorial was talking (table locked after its first tile): they count as soon as the
-        // tutorial ends, wherever they lie, instead of waiting to be moved like the language-select tile.
+        // Every tile lying on the locked table (start screen, language tile, SKIP tile, tiles put down while the tutorial
+        // talks): each counts as a building as soon as play starts, wherever it lies. Waiting for players to move them
+        // left tiles on the table that silently did nothing for the whole round.
         private readonly Dictionary<string, TilePose> _parkedDuringTutorial = new Dictionary<string, TilePose>();
         private bool _tutorialCompleteHooked;
         private int _overBudgetCounter;
@@ -721,15 +722,7 @@ namespace CityTwin.Core
                 // it would add a stand-in pin next to the building on every jitter or drag (a "ghost" pin).
                 if (_oscToEngineTileId.ContainsKey(pose.TileId)) return;
                 _parkedTilePositions[pose.TileId] = pose.Position;
-                if (tutorialSequence.IsRunning)
-                {
-                    _parkedDuringTutorial[pose.TileId] = pose;
-                    if (!_tutorialCompleteHooked)
-                    {
-                        _tutorialCompleteHooked = true;
-                        tutorialSequence.OnTutorialComplete += CountTilesPutDownDuringTutorial;
-                    }
-                }
+                ParkUntilPlay(pose);
                 ShowParkedPin(pose);
                 return;
             }
@@ -741,6 +734,7 @@ namespace CityTwin.Core
                 if ((pose.Position - parkedAt).sqrMagnitude < moveThreshold * moveThreshold) return;
                 _parkedTilePositions.Remove(pose.TileId);
             }
+            _parkedDuringTutorial.Remove(pose.TileId);
             DropParkedPin(pose.TileId);
             if (simulationEngine == null) { Debug.LogWarning("[Coordinator] simulationEngine is null, skipping."); return; }
             placementOverlapValidator?.RefreshHubFootprints();
@@ -894,12 +888,20 @@ namespace CityTwin.Core
             if (tutorialSequence == null || !tutorialSequence.IsRunning || startScreen == null) return false;
             if (string.IsNullOrEmpty(pose.TileId) || _oscToEngineTileId.ContainsKey(pose.TileId)) return false; // a building slid over it doesn't skip
             var target = tutorialSequence.SkipTarget;
-            if (target == null || !startScreen.IsTileOver(target, pose.Position)) return false;
-            _parkedDuringTutorial.Remove(pose.TileId);
+            if (target == null || !startScreen.IsTileOver(target, pose.Position, tutorialSequence.SkipHitPadding)) return false;
             _parkedTilePositions[pose.TileId] = pose.Position;
+            ParkUntilPlay(pose);   // counted as a building the moment the skip starts the game
             ShowParkedPin(pose);
             tutorialSequence.SkipTutorial();
             return true;
+        }
+
+        private void ParkUntilPlay(TilePose pose)
+        {
+            _parkedDuringTutorial[pose.TileId] = pose;
+            if (_tutorialCompleteHooked || tutorialSequence == null) return;
+            _tutorialCompleteHooked = true;
+            tutorialSequence.OnTutorialComplete += CountTilesPutDownDuringTutorial;
         }
 
         private void CountTilesPutDownDuringTutorial()

@@ -131,6 +131,12 @@ namespace CityTwin.UI
         /// <summary>The SKIP button while it shows (a tile put on it skips the tutorial), else null.</summary>
         public RectTransform SkipTarget => _isRunning && skipButton != null && skipButton.activeInHierarchy ? skipButton.transform as RectTransform : null;
 
+        [Tooltip("Extra hit area around SKIP, in its own units, for tiles and clicks. The button graphic doesn't change size.")]
+        [SerializeField] private float skipHitPadding = 90f;
+
+        /// <summary>How far around the SKIP button a tile or click still counts as on it.</summary>
+        public float SkipHitPadding => Mathf.Max(0f, skipHitPadding);
+
         /// <summary>Over-budget placement feedback, spoken by the bottom-right robot popup like every
         /// other tip. Important enough to bypass the minimum tip gap.</summary>
         public void ShowBudgetDepletedTip()
@@ -250,6 +256,9 @@ namespace CityTwin.UI
             if (skipButton != null)
             {
                 skipButton.SetActive(true);
+                // Bigger click/touch area, same graphic: negative raycast padding grows the hit rect.
+                var skipGraphic = skipButton.GetComponent<UnityEngine.UI.Graphic>();
+                if (skipGraphic != null) skipGraphic.raycastPadding = Vector4.one * -SkipHitPadding;
                 PlaceSkipBesideAndroid();
                 var cg = skipButton.GetComponent<CanvasGroup>();
                 if (cg == null) cg = skipButton.AddComponent<CanvasGroup>();
