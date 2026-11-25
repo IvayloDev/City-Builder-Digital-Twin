@@ -229,7 +229,7 @@
         {
             "id": "museum",
             "category": "CultureEdu",
-            "impactSize": "Medium",
+            "impactSize": "Large",
             "importance": 0.800000011920929,
             "price": 520,
             "baseValues": {
@@ -238,13 +238,13 @@
                 "healthSafety": 0.0,
                 "cultureEdu": 7.0
             },
-            "connectionRadius": 800.0,
+            "connectionRadius": 1000.0,
             "localizationKey": "building.museum.name"
         },
         {
             "id": "circus",
             "category": "CultureEdu",
-            "impactSize": "Large",
+            "impactSize": "Medium",
             "importance": 0.6000000238418579,
             "price": 250,
             "baseValues": {
@@ -253,7 +253,7 @@
                 "healthSafety": 0.0,
                 "cultureEdu": 10.0
             },
-            "connectionRadius": 1000.0,
+            "connectionRadius": 800.0,
             "localizationKey": "building.circus.name"
         }
     ],
