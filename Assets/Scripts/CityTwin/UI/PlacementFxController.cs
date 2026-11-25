@@ -60,6 +60,8 @@ namespace CityTwin.UI
             if (contentRoot == null && buildingSpawner != null) contentRoot = buildingSpawner.ContentRoot;
             if (pinDrop == null) pinDrop = GetComponent<PinDropFx>();
             if (pinDrop == null) pinDrop = gameObject.AddComponent<PinDropFx>();
+            // Unconnected buildings show dashed lines reaching for the nearest stops / centres.
+            if (GetComponent<GhostConnections>() == null) gameObject.AddComponent<GhostConnections>();
 
             if (buildingSpawner == null || simulationEngine == null || contentRoot == null)
                 Debug.LogError("[PlacementFxController] Missing required refs — FX will not run. " +
