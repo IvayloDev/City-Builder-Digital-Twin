@@ -38,6 +38,9 @@ namespace CityTwin.Calibration
         private readonly ProjectionOutputRig _rig;
         private readonly Func<Key, string, bool> _confirm;
         private readonly Action<string> _setStatus;
+
+        /// <summary>A camera capture finished with a good fit (the zone is calibrated).</summary>
+        public event Action ZoneCalibrated;
         private readonly List<TileTrackingManager> _sensors = new List<TileTrackingManager>();
         private readonly List<PlayArea> _areas = new List<PlayArea>();
         private readonly List<SensorMarker> _markers = new List<SensorMarker>();
@@ -561,9 +564,13 @@ namespace CityTwin.Calibration
             _previewFilters.Clear();
 
             double maxCm = session.Report.MaxError * SensorInputFilter.TableWidthCm;
-            _setStatus(maxCm > PoorFitMaxCm
-                ? $"Fit done but a point is {maxCm:0.0} cm off: check the tile positions and capture again"
-                : "Fit done: slide a tile around, the pink square should sit under it. Then save");
+            if (maxCm > PoorFitMaxCm)
+            {
+                _setStatus($"Fit done but a point is {maxCm:0.0} cm off: check the tile positions and capture again");
+                return;
+            }
+            _setStatus("Zone calibrated: saving and closing");
+            ZoneCalibrated?.Invoke();
         }
 
         private void MeasureJitter(TileTrackingManager sensor)

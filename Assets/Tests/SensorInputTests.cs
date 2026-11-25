@@ -280,7 +280,7 @@ namespace CityTwin.Tests
             return new List<SensorMarker> { new SensorMarker { SessionId = session, Raw = raw, FirstSeen = firstSeen } };
         }
 
-        private static float Hold(SensorCalibrationSession s, List<SensorMarker> markers, float t, float seconds = SensorCalibrationSession.HoldSeconds + 0.1f)
+        private static float Hold(SensorCalibrationSession s, List<SensorMarker> markers, float t, float seconds = SensorCalibrationSession.SettleSeconds + SensorCalibrationSession.HoldSeconds + 0.1f)
         {
             for (float end = t + seconds; t < end; t += 0.05f) s.Feed(markers, t);
             return t;
@@ -323,8 +323,8 @@ namespace CityTwin.Tests
         public void Capture_NeedsHoldSecondsOfStillness()
         {
             var s = Started(out float t);
-            t = Hold(s, Marker(1, TableToRaw(s.Targets[0])), t, SensorCalibrationSession.HoldSeconds - 0.3f);
-            Assert.AreEqual(0, s.CapturedCount, "not still for long enough yet");
+            t = Hold(s, Marker(1, TableToRaw(s.Targets[0])), t, SensorCalibrationSession.SettleSeconds + SensorCalibrationSession.HoldSeconds - 0.3f);
+            Assert.AreEqual(0, s.CapturedCount, "not still for long enough yet (settle, then hold)");
             Hold(s, Marker(1, TableToRaw(s.Targets[0])), t, 0.5f);
             Assert.AreEqual(1, s.CapturedCount);
         }
@@ -348,13 +348,14 @@ namespace CityTwin.Tests
         public void StoredTileLeftStill_AdvancesByItself()
         {
             var s = Started(out float t);
-            t = Hold(s, Marker(1, TableToRaw(s.Targets[0])), t, SensorCalibrationSession.AutoAdvanceSeconds - 0.4f);
+            t = Hold(s, Marker(1, TableToRaw(s.Targets[0])), t,
+                SensorCalibrationSession.SettleSeconds + SensorCalibrationSession.HoldSeconds + SensorCalibrationSession.AutoAdvanceSeconds - 0.4f);
             Assert.AreEqual(1, s.CapturedCount);
             Assert.AreEqual(0, s.CurrentIndex, "not yet: still counting down");
             Assert.Greater(s.AutoAdvanceIn, 0f);
 
             Hold(s, Marker(1, TableToRaw(s.Targets[0])), t, 0.6f);
-            Assert.AreEqual(1, s.CurrentIndex, "still for AutoAdvanceSeconds: moves on without Next");
+            Assert.AreEqual(1, s.CurrentIndex, "still for AutoAdvanceSeconds after the capture: moves on without Next");
             Assert.AreEqual(1, s.CapturedCount, "and the tile left there does not fill the next target");
         }
 

@@ -49,6 +49,13 @@ namespace CityTwin.UI
         [SerializeField] private float labelGlowBoost = 1.8f;
 
         private float _combinedHaloScale = 1f;
+
+        [Header("Unconnected: reach ring")]
+        [Tooltip("An unconnected building shows its reach as a thin ring (exactly where it would connect) instead of a coloured halo, so you can see how far it has to move.")]
+        [SerializeField] private bool disconnectedAsRing = true;
+        [Tooltip("Ring stroke width, in table units (the connection lines are 3).")]
+        [SerializeField] private float reachRingWidth = 3f;
+        private RingStrokeGraphic _reachRing;
         private bool _colourOnly;
         private float _markerScale = 1f;
         private float _haloIntensity = 1f;
@@ -88,6 +95,7 @@ namespace CityTwin.UI
 
         private void Update()
         {
+            if (_reachRing != null && _reachRing.enabled) UpdateReachRing();
             if (!haloPulse || haloRoot == null) return;
             float t = Time.time * (2f * Mathf.PI / Mathf.Max(0.1f, haloPulsePeriod)) + _pulsePhase;
             float s01 = 0.5f + 0.5f * Mathf.Sin(t); // 0..1 smooth breath
@@ -364,6 +372,7 @@ namespace CityTwin.UI
         private void ApplyHaloColorState()
         {
             if (haloImage == null) return;
+            if (_isPlacementInvalid || _connectionState != MarkerConnectionState.Disconnected) ShowReachRing(false);
 
             if (_isPlacementInvalid)
             {
@@ -377,7 +386,13 @@ namespace CityTwin.UI
                     haloImage.color = InactiveColor;
                     return;
                 case MarkerConnectionState.Disconnected:
-                    haloImage.color = DisconnectedColor;
+                    if (disconnectedAsRing)
+                    {
+                        // No fill: just the reach, as a ring, so the distance still to cover is visible.
+                        haloImage.color = new Color(DisconnectedColor.r, DisconnectedColor.g, DisconnectedColor.b, 0f);
+                        ShowReachRing(true);
+                    }
+                    else haloImage.color = DisconnectedColor;
                     return;
                 default:
                     // Normal state only: the red / grey warning halos stay at full strength.
@@ -386,6 +401,43 @@ namespace CityTwin.UI
                     haloImage.color = c;
                     return;
             }
+        }
+
+        private void ShowReachRing(bool show)
+        {
+            if (!show)
+            {
+                if (_reachRing != null) _reachRing.enabled = false;
+                return;
+            }
+            if (_reachRing == null)
+            {
+                Transform parent = haloRoot != null && haloRoot.parent != null ? haloRoot.parent : transform;
+                var go = new GameObject("Reach Ring", typeof(RectTransform), typeof(CanvasRenderer));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(parent, false);
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = Vector2.zero;
+                if (haloRoot != null) { rt.localPosition = haloRoot.localPosition; rt.SetSiblingIndex(haloRoot.GetSiblingIndex() + 1); }
+                _reachRing = go.AddComponent<RingStrokeGraphic>();
+                _reachRing.raycastTarget = false;
+            }
+            _reachRing.color = DisconnectedColor;
+            _reachRing.enabled = true;
+            UpdateReachRing();
+        }
+
+        // The ring sits exactly on the reach: the halo's visible disc without its breathing, stroke kept in table units.
+        private void UpdateReachRing()
+        {
+            if (_reachRing == null || !_reachRing.enabled || haloImage == null) return;
+            var mat = haloImage.material;
+            float fraction = mat != null && mat.HasProperty("_RingRadius") ? Mathf.Clamp((mat.GetFloat("_RingRadius") + 0.03f) / 0.5f, 0.1f, 1f) : 0.9f;
+            Rect r = haloImage.rectTransform.rect;
+            _reachRing.Radius = Mathf.Max(r.width, r.height) * 0.5f * fraction * _combinedHaloScale;
+            Transform table = transform.parent; // the content root the buildings sit on
+            float local = _reachRing.transform.lossyScale.x, tableScale = table != null ? table.lossyScale.x : local;
+            _reachRing.StrokeWidth = reachRingWidth * (local > 1e-6f ? tableScale / local : 1f);
         }
     }
 }

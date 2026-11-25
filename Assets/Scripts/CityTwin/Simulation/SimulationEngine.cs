@@ -295,7 +295,7 @@ namespace CityTwin.Simulation
                                      : _transitGraph.GetStopConnections(pose.Position, connRange);
 
             bool nearHub = !inactive && IsNearAnyHub(pose.Position, connRange + _hubConnectionRangeBonus);
-            bool connected = roadConns.Count > 0 || stopConns.Count > 0 || nearHub;
+            bool connected = IsConnectedBy(roadConns.Count, stopConns.Count, nearHub);
 
             _placedTiles.Add(new PlacedTile
             {
@@ -330,7 +330,7 @@ namespace CityTwin.Simulation
                 ? new List<TransitGraph.StopConnectionPoint>()
                 : _transitGraph.GetStopConnections(position, connRange);
             bool nearHub = !t.Inactive && IsNearAnyHub(position, connRange + _hubConnectionRangeBonus);
-            t.Connected = t.RoadConnections.Count > 0 || t.StopConnections.Count > 0 || nearHub;
+            t.Connected = IsConnectedBy(t.RoadConnections.Count, t.StopConnections.Count, nearHub);
             _placedTiles[idx] = t;
             // Moves arrive per tile, many times a frame with a full table: score them once at the end of the frame.
             // This tile's own state (Connected, Inactive) is already up to date above.
@@ -388,7 +388,7 @@ namespace CityTwin.Simulation
                     ? new List<TransitGraph.StopConnectionPoint>()
                     : _transitGraph.GetStopConnections(t.Position, connRange);
                 bool nearHub = !t.Inactive && IsNearAnyHub(t.Position, connRange + _hubConnectionRangeBonus);
-                t.Connected = t.RoadConnections.Count > 0 || t.StopConnections.Count > 0 || nearHub;
+                t.Connected = IsConnectedBy(t.RoadConnections.Count, t.StopConnections.Count, nearHub);
                 _placedTiles[i] = t;
             }
             RecalculateMetrics();
@@ -775,6 +775,11 @@ namespace CityTwin.Simulation
         [SerializeField] private float _hubConnectionRangeBonus = 0f;
 
         public float HubConnectionRangeBonus { get => _hubConnectionRangeBonus; set => _hubConnectionRangeBonus = value; }
+
+        [Tooltip("Off (default): a building is connected only by a bus stop or a city centre within its reach, the links that are drawn and scored. On: a road segment within reach also counts (old rule: it lit the building up but scored nothing and drew no line).")]
+        [SerializeField] private bool roadAloneConnects = false;
+
+        private bool IsConnectedBy(int roads, int stops, bool nearHub) => stops > 0 || nearHub || (roadAloneConnects && roads > 0);
 
         private float GetConnectionRange(string buildingId)
         {

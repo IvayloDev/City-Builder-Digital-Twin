@@ -28,9 +28,11 @@ namespace CityTwin.Calibration
     public sealed class SensorCalibrationSession
     {
         public const float ClearSeconds = 1f;
+        /// <summary>A tile put down settles this long before the hold starts counting (the hand is still near it).</summary>
+        public const float SettleSeconds = 1f;
         public const float HoldSeconds = 2f;
-        /// <summary>A stored tile left still this long (counted from when it came to rest) moves on to the next target by itself.</summary>
-        public const float AutoAdvanceSeconds = 5f;
+        /// <summary>A stored tile left still this long after its capture moves on to the next target by itself.</summary>
+        public const float AutoAdvanceSeconds = 1f;
         public const float StableRawRadius = 0.006f;
         public const float RearmRawDistance = 0.03f;
 
@@ -155,8 +157,9 @@ namespace CityTwin.Calibration
             _sum += best.Raw;
             _sumCount++;
 
-            Progress = Mathf.Clamp01((now - _stableSince) / HoldSeconds);
-            if (Progress >= 1f) Capture(_sum / _sumCount);
+            // Settle first, then the hold counts: putting a tile down doesn't start the capture straight away.
+            Progress = Mathf.Clamp01((now - _stableSince - SettleSeconds) / HoldSeconds);
+            if (Progress >= 1f) Capture(_sum / _sumCount, now);
         }
 
         // A tile still sitting where the last capture, or any stored target, was taken: it hasn't been moved yet.
@@ -230,7 +233,7 @@ namespace CityTwin.Calibration
             return GoTo(Mathf.Min(CurrentIndex, _targets.Count) - 1);
         }
 
-        private void Capture(Vector2 raw)
+        private void Capture(Vector2 raw, float now = -1f)
         {
             if (_states[CurrentIndex] != SensorTargetState.Captured) CapturedCount++; // a retake replaces the old capture
             _captured[CurrentIndex] = raw;
@@ -238,8 +241,9 @@ namespace CityTwin.Calibration
             AwaitingNext = true;
             _blocked = true;
             _blockedAt = raw;
-            _restingSince = _tracking ? _stableSince : -1f; // CaptureNow on a tile not yet settled: Next only
-            AutoAdvanceIn = _restingSince >= 0f ? AutoAdvanceSeconds - HoldSeconds : -1f;
+            // Counted from the capture; CaptureNow (no time) on a tile not yet settled waits for Next.
+            _restingSince = _tracking && now >= 0f ? now : -1f;
+            AutoAdvanceIn = _restingSince >= 0f ? AutoAdvanceSeconds : -1f;
             ResetHold();
             Refit();
         }

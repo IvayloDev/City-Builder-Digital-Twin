@@ -116,7 +116,31 @@ namespace CityTwin.Calibration
             if (overlayShader == null) overlayShader = Shader.Find("CityTwin/CalibrationOverlay");
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _sensorTab = new SensorCalibrationTab(_rig, Confirm, SetStatus);
+            _sensorTab.ZoneCalibrated += OnZoneCalibrated;
             _menu = new CalibrationMenu(this, _rig, _sensorTab);
+        }
+
+        [Tooltip("After a zone's camera calibration succeeds, its 'calibrated' message shows this long, then calibration saves and closes.")]
+        [SerializeField] private float closeAfterZoneSeconds = 2.5f;
+        private Coroutine _closeAfterZone;
+
+        // A zone finished its camera capture with a good fit: show it on the arc, then save and close by itself.
+        private void OnZoneCalibrated()
+        {
+            if (_closeAfterZone != null) StopCoroutine(_closeAfterZone);
+            if (isActiveAndEnabled) _closeAfterZone = StartCoroutine(SaveAndCloseAfterZone());
+        }
+
+        private System.Collections.IEnumerator SaveAndCloseAfterZone()
+        {
+            float until = Time.unscaledTime + Mathf.Max(0f, closeAfterZoneSeconds);
+            while (Time.unscaledTime < until)
+            {
+                if (!_active || _sensorTab.IsCapturing) { _closeAfterZone = null; yield break; } // staff carried on
+                yield return null;
+            }
+            _closeAfterZone = null;
+            if (_active) SaveAndClose();
         }
 
         private void OnDestroy() => _menu?.Dispose();
@@ -750,20 +774,33 @@ namespace CityTwin.Calibration
             if (!_hudVisible || _setupPage || _sensorTab.Areas.Count < 2 || _sensorTab.SelectedArea == null) return false;
             string title = _sensorTab.SelectedArea.Name.ToUpperInvariant();
             string guide = null;
+            _statusOnArc = false;
             if (_cameraTab)
             {
-                guide = _sensorTab.BannerText();
-                if (guide.StartsWith("CAMERA: ")) guide = guide.Substring("CAMERA: ".Length);
-                guide = guide.ToUpperInvariant();
+                if (!_sensorTab.IsCapturing && Status != null)
+                {
+                    // Capture finished: its result ("zone calibrated...") is the guide, laid on the arc like the rest.
+                    guide = Status.ToUpperInvariant();
+                    _statusOnArc = true;
+                }
+                else
+                {
+                    guide = _sensorTab.BannerText();
+                    if (guide.StartsWith("CAMERA: ")) guide = guide.Substring("CAMERA: ".Length);
+                    guide = guide.ToUpperInvariant();
+                }
             }
             _arcsThisFrame = _sensorTab.TryBuildAreaArcs(title, guide, out _arcProjector, _arcScratch);
+            if (!_arcsThisFrame) _statusOnArc = false;
             return _arcsThisFrame;
         }
+
+        private bool _statusOnArc;
 
         private string BuildHud(bool onArcs)
         {
             if (onArcs)
-                return Status != null ? Status.ToUpperInvariant() : null; // name and guide are on the arcs
+                return Status != null && !_statusOnArc ? Status.ToUpperInvariant() : null; // name and guide are on the arcs
             return BuildHud();
         }
 

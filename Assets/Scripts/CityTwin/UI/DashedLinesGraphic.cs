@@ -29,6 +29,8 @@ namespace CityTwin.UI
         public float ArrowAngle = 26f;
         /// <summary>Arrowhead strength relative to the line's own strength (the tip of the line itself fades out).</summary>
         public float ArrowAlpha = 0.9f;
+        /// <summary>Arrowhead colour (its alpha follows the line's).</summary>
+        public Color ArrowColor = Color.white;
 
         // Full strength for the first 70% of the line, then fading to nothing at its tip.
         private static float Fade(float t) => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.7f, 1f, t));
@@ -62,9 +64,9 @@ namespace CityTwin.UI
                 if (ArrowLength > 0.5f)
                 {
                     // Two hairline strokes from the tip back along the line, fading towards their open ends.
-                    Color tip = line.Color, tail = line.Color;
-                    tip.a *= ArrowAlpha;
-                    tail.a *= ArrowAlpha * 0.35f;
+                    Color tip = ArrowColor, tail = ArrowColor;
+                    tip.a = line.Color.a * ArrowAlpha;
+                    tail.a = line.Color.a * ArrowAlpha * 0.35f;
                     float arrowHalf = Mathf.Max(0.25f, half * 0.75f);
                     for (int side = -1; side <= 1; side += 2)
                     {

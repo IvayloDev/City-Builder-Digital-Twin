@@ -32,6 +32,7 @@ namespace CityTwin.UI
         [SerializeField, Range(0f, 60f)] private float arrowLength = 16f;
         [Tooltip("Half-angle of the arrowhead (degrees): smaller = sleeker.")]
         [SerializeField, Range(10f, 60f)] private float arrowAngle = 24f;
+        [SerializeField] private Color arrowColor = Color.white;
 
         [Header("Growing")]
         [Tooltip("How far the line gets across the gap between the building's reach and its target. Kept below 1 so it never arrives.")]
@@ -151,6 +152,7 @@ namespace CityTwin.UI
             _graphic.Phase = 0f;
             _graphic.ArrowLength = arrowLength;
             _graphic.ArrowAngle = arrowAngle;
+            _graphic.ArrowColor = arrowColor;
             _graphic.SetVerticesDirty();
         }
 
