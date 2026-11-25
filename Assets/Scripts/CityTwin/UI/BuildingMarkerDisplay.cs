@@ -54,7 +54,7 @@ namespace CityTwin.UI
         [Tooltip("An unconnected building shows its reach as a thin ring (exactly where it would connect) instead of a coloured halo, so you can see how far it has to move.")]
         [SerializeField] private bool disconnectedAsRing = true;
         [Tooltip("Ring stroke width, in table units (the connection lines are 3).")]
-        [SerializeField] private float reachRingWidth = 3f;
+        [SerializeField] private float reachRingWidth = 1.5f;
         [SerializeField] private Color reachRingColor = Color.white;
         [Tooltip("The ring flashes between this opacity and full, so an unconnected building catches the eye.")]
         [SerializeField, Range(0f, 1f)] private float reachRingMinAlpha = 0.25f;

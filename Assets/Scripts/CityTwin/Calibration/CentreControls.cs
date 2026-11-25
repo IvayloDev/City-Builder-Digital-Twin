@@ -50,46 +50,62 @@ namespace CityTwin.Calibration
                 _rig = FindFirstObjectByType<ProjectionOutputRig>();
                 _calibration = FindFirstObjectByType<ProjectionCalibrationController>();
             }
-            // Every setup: in the middle of the ring with several games, in the top-left corner with one (its middle is map).
+            // Every setup. Several games: in the black middle of the ring. One game: a column beside the game field,
+            // mirroring its RESTART button (same look and size) on the other side.
             if (ProjectionCalibrationController.AnyOpen) return;
             bool ring = _rig != null && _rig.isActiveAndEnabled && MultiGame;
             EnsureStyles();
 
-            float scale = Mathf.Clamp(Screen.height / 1080f, 0.6f, 2f);
             var previous = GUI.matrix;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             GUI.depth = -900;
-
-            float w = Screen.width / scale, h = Screen.height / scale;
             var config = ConfigMenu();
             bool armed = Time.unscaledTime < _quitArmedUntil;
-            // The FPS readout, then two rows of buttons: in the black middle of the ring, or in the corner.
-            float rowWidth = ButtonWidth * 2f + Gap;
-            float x = ring ? (w - rowWidth) * 0.5f : 16f;
-            float y = ring ? h * 0.5f - 30f : 16f;
-            if (CityTwin.UI.FpsMeter.Visible && !string.IsNullOrEmpty(CityTwin.UI.FpsMeter.Text))
+            string configLabel = config != null && config.PickerOpen ? "CLOSE CONFIG" : "CONFIG";
+            string quitLabel = armed ? "SURE? QUIT" : "QUIT";
+
+            float x, y, rowWidth;
+            if (!ring && TryBesideGame(out Rect slot))
             {
-                var fps = new Rect(x, y, rowWidth, 34f);
-                GUI.Label(new Rect(fps.x + 1f, fps.y + 1f, fps.width, fps.height), CityTwin.UI.FpsMeter.Text, _fpsShadow);
-                GUI.Label(fps, CityTwin.UI.FpsMeter.Text, _fps);
+                // Pixel space, sized like the RESTART button.
+                GUI.matrix = Matrix4x4.identity;
+                int font = Mathf.Clamp(Mathf.RoundToInt(slot.height * 0.34f), 10, 40);
+                _button.fontSize = _danger.fontSize = font;
+                float gap = slot.height * 0.18f;
+                rowWidth = slot.width;
+                x = slot.x;
+                y = slot.y - FpsBlock(font) - gap;
+                DrawFps(x, y, rowWidth, font);
+                y += FpsBlock(font) + gap;
+                if (GUI.Button(new Rect(x, y, slot.width, slot.height), configLabel, _button) && config != null) config.TogglePicker();
+                y += slot.height + gap;
+                if (GUI.Button(new Rect(x, y, slot.width, slot.height), "PROJECTOR", _button)) OpenCalibration(false);
+                y += slot.height + gap;
+                if (GUI.Button(new Rect(x, y, slot.width, slot.height), "SENSORS", _button)) OpenCalibration(true);
+                y += slot.height + gap;
+                if (GUI.Button(new Rect(x, y, slot.width, slot.height), quitLabel, _danger)) Quit(armed);
+                y += slot.height + gap;
             }
-            y += 40f;
-            if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), config != null && config.PickerOpen ? "CLOSE CONFIG" : "CONFIG", _button) && config != null)
-                config.TogglePicker();
-            if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), "PROJECTOR", _button))
-                OpenCalibration(false);
-            y += ButtonHeight + Gap;
-            if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), "SENSORS", _button))
-                OpenCalibration(true);
-            if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), armed ? "SURE? QUIT" : "QUIT", _danger))
+            else
             {
-                if (armed) GameQuit.QuitNow("centre button");
-                else _quitArmedUntil = Time.unscaledTime + 3f;
+                float scale = Mathf.Clamp(Screen.height / 1080f, 0.6f, 2f);
+                GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+                _button.fontSize = _danger.fontSize = 12;
+                float w = Screen.width / scale, h = Screen.height / scale;
+                rowWidth = ButtonWidth * 2f + Gap;
+                x = ring ? (w - rowWidth) * 0.5f : 16f;
+                y = ring ? h * 0.5f - 30f : 16f;
+                DrawFps(x, y, rowWidth, 13);
+                y += 40f;
+                if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), configLabel, _button) && config != null) config.TogglePicker();
+                if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), "PROJECTOR", _button)) OpenCalibration(false);
+                y += ButtonHeight + Gap;
+                if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), "SENSORS", _button)) OpenCalibration(true);
+                if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), quitLabel, _danger)) Quit(armed);
+                y += ButtonHeight + Gap;
             }
 
             // One line per sensor: a dot (green tracking, amber needs attention, red off) and the tiles it sees.
             // Click it to open the sensor page, where trackers can be restarted and Pis rebooted.
-            y += ButtonHeight + Gap;
             var pis = PiControl.Instance;
             pis.Tick();
             pis.StampResults();
@@ -109,6 +125,91 @@ namespace CityTwin.Calibration
                     OpenCalibration(true);
             }
             GUI.matrix = previous;
+        }
+
+        private void Quit(bool armed)
+        {
+            if (armed) GameQuit.QuitNow("centre button");
+            else _quitArmedUntil = Time.unscaledTime + 3f;
+        }
+
+        private static float FpsBlock(int font) => font * 2.6f;
+
+        private void DrawFps(float x, float y, float width, int font)
+        {
+            if (!CityTwin.UI.FpsMeter.Visible || string.IsNullOrEmpty(CityTwin.UI.FpsMeter.Text)) return;
+            _fps.fontSize = _fpsShadow.fontSize = font;
+            var r = new Rect(x, y, width, FpsBlock(font));
+            GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), CityTwin.UI.FpsMeter.Text, _fpsShadow);
+            GUI.Label(r, CityTwin.UI.FpsMeter.Text, _fps);
+        }
+
+        // ---------- placement beside the single game ----------
+
+        private RectTransform _restart;
+        private RectTransform _gameArt;
+        private float _nextRestartLookup;
+        private Texture2D _restartTexture;
+        private RectOffset _restartBorder;
+
+        /// <summary>
+        /// Where the staff column goes with one game: the RESTART button's size, mirrored to the other side of the game
+        /// art (RESTART and CALIBRATION sit on the right, so the column sits on the left), top-aligned with it.
+        /// Window pixels, y down. False when there is no visible RESTART button to follow.
+        /// </summary>
+        private bool TryBesideGame(out Rect slot)
+        {
+            slot = default;
+            if (_restart == null || !_restart.gameObject.activeInHierarchy || Time.unscaledTime >= _nextRestartLookup)
+            {
+                _nextRestartLookup = Time.unscaledTime + 2f;
+                _restart = null;
+                _gameArt = null;
+                foreach (var rt in FindObjectsByType<RectTransform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (rt.name != "Restart Button") continue;
+                    _restart = rt;
+                    var game = rt.GetComponentInParent<GameInstanceRoot>();
+                    if (game != null)
+                        foreach (var img in game.GetComponentsInChildren<UnityEngine.UI.Image>(false))
+                            if (img.name == "Main BG") { _gameArt = img.rectTransform; break; }
+                    break;
+                }
+            }
+            if (_restart == null || !TryWindowRect(_restart, out Rect button)) return false;
+            float centre = Screen.width * 0.5f;
+            if (_gameArt != null && TryWindowRect(_gameArt, out Rect art)) centre = art.center.x;
+            float mirroredRight = 2f * centre - button.xMin;
+            slot = new Rect(mirroredRight - button.width, button.yMin, button.width, button.height);
+            return slot.width > 8f && slot.height > 8f && slot.xMin > -slot.width && slot.xMax < Screen.width + slot.width;
+        }
+
+        // A UI rect on the main window: through the projection rig when it is on (the game renders into the table image),
+        // else through the canvas camera. Window pixels, y down (IMGUI).
+        private bool TryWindowRect(RectTransform rt, out Rect rect)
+        {
+            rect = default;
+            var corners = new Vector3[4];
+            rt.GetWorldCorners(corners);
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            var canvas = rt.GetComponentInParent<Canvas>();
+            Camera cam = canvas != null && canvas.rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.rootCanvas.worldCamera : null;
+            bool viaRig = _rig != null && _rig.isActiveAndEnabled;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 p;
+                if (viaRig)
+                {
+                    if (!_rig.TryWorldToTableUv(corners[i], out Vector2 uv)) return false;
+                    p = _rig.TableUvToWindow(uv);
+                }
+                else p = RectTransformUtility.WorldToScreenPoint(cam, corners[i]);
+                if (!float.IsFinite(p.x) || !float.IsFinite(p.y) || Mathf.Abs(p.x) > 100000f) return false;
+                min = Vector2.Min(min, p);
+                max = Vector2.Max(max, p);
+            }
+            rect = Rect.MinMaxRect(min.x, Screen.height - max.y, max.x, Screen.height - min.y);
+            return true;
         }
 
         private void OpenCalibration(bool sensors)
@@ -135,9 +236,29 @@ namespace CityTwin.Calibration
 
         private void EnsureStyles()
         {
+            // Take the RESTART button's own graphic as soon as it can be found, so the staff buttons look like it.
+            if (_restartTexture == null && _restart != null)
+            {
+                var image = _restart.GetComponent<UnityEngine.UI.Image>();
+                if (image != null && image.sprite != null)
+                {
+                    _restartTexture = image.sprite.texture;
+                    Vector4 b = image.sprite.border;
+                    _restartBorder = new RectOffset((int)b.x, (int)b.z, (int)b.w, (int)b.y);
+                    _button = null; // rebuild with it
+                }
+            }
             if (_button != null) return;
-            _button = Make(new Color(0.157f, 0.184f, 0.247f), new Color(0.216f, 0.251f, 0.329f));
-            _danger = Make(new Color(0.62f, 0.18f, 0.2f), new Color(0.78f, 0.24f, 0.26f));
+            if (_restartTexture != null)
+            {
+                _button = Outlined(Color.white, new Color(0.016f, 0.757f, 0.996f));
+                _danger = Outlined(new Color(1f, 0.45f, 0.5f), new Color(1f, 0.25f, 0.35f));
+            }
+            else
+            {
+                _button = Make(new Color(0.157f, 0.184f, 0.247f), new Color(0.216f, 0.251f, 0.329f));
+                _danger = Make(new Color(0.62f, 0.18f, 0.2f), new Color(0.78f, 0.24f, 0.26f));
+            }
             _status = new GUIStyle { alignment = TextAnchor.MiddleLeft, fontSize = 12, fontStyle = FontStyle.Bold };
             _fps = new GUIStyle { alignment = TextAnchor.MiddleCenter, fontSize = 13, fontStyle = FontStyle.Bold, wordWrap = false };
             _fps.normal.textColor = Color.green;
@@ -145,6 +266,20 @@ namespace CityTwin.Calibration
             _fpsShadow.normal.textColor = Color.black;
             _status.normal.textColor = Color.white;
             _status.hover.textColor = new Color(0.016f, 0.757f, 0.996f);
+        }
+
+        private GUIStyle Outlined(Color text, Color hoverText)
+        {
+            return new GUIStyle
+            {
+                normal = { background = _restartTexture, textColor = text },
+                hover = { background = _restartTexture, textColor = hoverText },
+                active = { background = _restartTexture, textColor = hoverText },
+                border = _restartBorder,
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+            };
         }
 
         private static GUIStyle Make(Color normal, Color hover)
