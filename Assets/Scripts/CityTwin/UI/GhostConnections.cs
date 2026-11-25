@@ -18,26 +18,28 @@ namespace CityTwin.UI
         [Tooltip("Of those, how many may go to bus stops; the rest go to the nearest city centre.")]
         [SerializeField, Range(0, 5)] private int maxStopLines = 2;
         [Tooltip("Look for stops and centres within this many times the building's own reach.")]
-        [SerializeField, Range(1f, 10f)] private float searchRangeMultiplier = 3f;
+        [SerializeField, Range(1f, 20f)] private float searchRangeMultiplier = 8f;
+        [Tooltip("Never search less far than this (content units), however small the building's reach.")]
+        [SerializeField] private float minSearchRange = 500f;
 
         [Header("Look")]
         [SerializeField] private Color color = new Color(1f, 0.25f, 0.55f, 1f);
-        [Tooltip("Strength at the building end; the line fades to nothing at its tip.")]
-        [SerializeField, Range(0f, 1f)] private float alpha = 0.7f;
-        [SerializeField, Range(1f, 12f)] private float width = 4f;
-        [SerializeField, Range(2f, 60f)] private float dashLength = 14f;
+        [Tooltip("Strength of the line; it fades out over its last part.")]
+        [SerializeField, Range(0f, 1f)] private float alpha = 0.85f;
+        [SerializeField, Range(1f, 16f)] private float width = 6f;
+        [SerializeField, Range(2f, 60f)] private float dashLength = 16f;
         [SerializeField, Range(2f, 60f)] private float gapLength = 10f;
         [Tooltip("How fast the dashes march outward (units per second).")]
-        [SerializeField, Range(0f, 200f)] private float marchSpeed = 40f;
+        [SerializeField, Range(0f, 200f)] private float marchSpeed = 45f;
 
         [Header("Reaching")]
-        [Tooltip("How far the line gets, as a fraction of the way to the target, at its shortest and longest. Kept below 1 so it never arrives.")]
-        [SerializeField, Range(0f, 1f)] private float reachMin = 0.35f;
-        [SerializeField, Range(0f, 1f)] private float reachMax = 0.75f;
+        [Tooltip("How far the line gets across the gap between the building's reach and the target, at its shortest and longest. Kept below 1 so it never arrives.")]
+        [SerializeField, Range(0f, 1f)] private float reachMin = 0.55f;
+        [SerializeField, Range(0f, 1f)] private float reachMax = 0.9f;
         [Tooltip("Seconds for one stretch-and-fall-back.")]
         [SerializeField, Range(0.3f, 6f)] private float reachPeriod = 1.8f;
-        [Tooltip("Lines start this far out from the building centre (covers the icon).")]
-        [SerializeField] private float startOffset = 30f;
+        [Tooltip("Lines start at the building's reach (its halo edge), and never closer to its centre than this (covers the icon).")]
+        [SerializeField] private float startOffset = 40f;
         [Tooltip("Seconds to fade in when a building turns out unconnected.")]
         [SerializeField, Range(0f, 2f)] private float fadeInSeconds = 0.4f;
         [Tooltip("0 = show for as long as the building is unconnected. Otherwise only this many seconds after it was put down or moved.")]
@@ -104,16 +106,18 @@ namespace CityTwin.UI
                 if (strength <= 0.001f) continue;
 
                 float reach = ReachOf(s.BuildingId);
-                FindTargets(s.Position, reach * searchRangeMultiplier, graph, hubs);
+                FindTargets(s.Position, Mathf.Max(minSearchRange, reach * searchRangeMultiplier), graph, hubs);
+                float start = Mathf.Max(startOffset, reach); // from the halo edge: that is where its reach ends
                 Color c = color;
                 c.a = alpha * strength;
                 for (int t = 0; t < _targets.Count; t++)
                 {
                     var (target, dist) = _targets[t];
-                    if (dist <= startOffset + 1f) continue;
+                    if (dist <= start + 4f) continue;
                     Vector2 dir = (target - s.Position) / dist;
-                    Vector2 from = s.Position + dir * startOffset;
-                    Vector2 to = s.Position + dir * Mathf.Max(startOffset + 1f, dist * reach01);
+                    // Across the gap between its reach and the target, never all the way: the gap left is why.
+                    Vector2 from = s.Position + dir * start;
+                    Vector2 to = s.Position + dir * (start + (dist - start) * reach01);
                     _graphic.Lines.Add(new DashedLinesGraphic.Line { From = from, To = to, Color = c });
                 }
             }
@@ -187,7 +191,8 @@ namespace CityTwin.UI
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
-            rt.SetAsFirstSibling();
+            // Above the map (the game's art is an earlier sibling) and under the buildings, which are spawned after it.
+            rt.SetAsLastSibling();
             _graphic = go.AddComponent<DashedLinesGraphic>();
             _graphic.raycastTarget = false;
             return true;

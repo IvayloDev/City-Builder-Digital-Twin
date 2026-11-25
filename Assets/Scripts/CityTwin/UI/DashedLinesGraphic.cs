@@ -14,7 +14,7 @@ namespace CityTwin.UI
         public struct Line
         {
             public Vector2 From, To;
-            public Color Color;     // alpha is the strength at the start; it fades to 0 at the end
+            public Color Color;     // alpha is the strength; the last part of the line fades to 0
         }
 
         public readonly List<Line> Lines = new List<Line>();
@@ -23,6 +23,9 @@ namespace CityTwin.UI
         public float GapLength = 10f;
         /// <summary>Dash offset along the line (units); grow it over time to march the dashes outward.</summary>
         public float Phase;
+
+        // Full strength for the first 55% of the line, then fading to nothing at its tip.
+        private static float Fade(float t) => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1f, t));
 
         protected override void OnPopulateMesh(VertexHelper vh)
         {
@@ -43,8 +46,8 @@ namespace CityTwin.UI
                     float a = Mathf.Max(0f, s), b = Mathf.Min(length, s + DashLength);
                     if (b <= a) continue;
                     Color ca = line.Color, cb = line.Color;
-                    ca.a *= 1f - a / length;
-                    cb.a *= 1f - b / length;
+                    ca.a *= Fade(a / length);
+                    cb.a *= Fade(b / length);
                     int v = vh.currentVertCount;
                     Vector2 pa = line.From + dir * a, pb = line.From + dir * b;
                     vh.AddVert(pa - n, ca, Vector2.zero);
