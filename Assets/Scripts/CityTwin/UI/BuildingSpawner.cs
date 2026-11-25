@@ -235,6 +235,32 @@ namespace CityTwin.UI
             return radius > 0.001f;
         }
 
+        /// <summary>
+        /// How far a placed building of this type reaches, as drawn: the halo graphic's radius on the table (incl. the
+        /// tile scale every placed marker gets) times the part of the graphic the halo shader actually lights (its
+        /// ring radius plus half its soft edge, out of 0.5). Connections use this, so the visible halo edge is the reach.
+        /// </summary>
+        public bool TryGetVisibleHaloRadius(string buildingId, out float radius)
+        {
+            radius = 0f;
+            if (!TryGetEstimatedBuildingRadius(buildingId, out float r)) return false;
+            radius = r * _tileScale * HaloVisibleFraction();
+            return radius > 0.001f;
+        }
+
+        private float _haloVisibleFraction = -1f;
+
+        private float HaloVisibleFraction()
+        {
+            if (_haloVisibleFraction > 0f) return _haloVisibleFraction;
+            _haloVisibleFraction = 0.9f; // CityTwin/UI/HoloHalo default: ring 0.42 + half of its 0.06 soft edge, of 0.5
+            var display = buildingMarkerPrefab != null ? buildingMarkerPrefab.GetComponentInChildren<BuildingMarkerDisplay>(true) : null;
+            var mat = display != null ? display.HaloMaterial : null;
+            if (mat != null && mat.HasProperty("_RingRadius"))
+                _haloVisibleFraction = Mathf.Clamp((mat.GetFloat("_RingRadius") + 0.03f) / 0.5f, 0.1f, 1f);
+            return _haloVisibleFraction;
+        }
+
         /// <summary>Prefab halo radius without debug scale (for picker preview normalization).</summary>
         public bool TryGetBaseVisualRadius(string buildingId, out float radius)
         {

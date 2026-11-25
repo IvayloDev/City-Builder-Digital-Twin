@@ -39,11 +39,11 @@ namespace CityTwin.UI
         [Tooltip("Always leave at least this much of a gap before the target (content units), so a line never looks connected.")]
         [SerializeField] private float minGap = 45f;
         [Tooltip("Seconds for one grow-and-fade cycle (slow).")]
-        [SerializeField, Range(0.5f, 8f)] private float reachPeriod = 3.2f;
+        [SerializeField, Range(0.5f, 8f)] private float reachPeriod = 1.6f;
         [Tooltip("Part of the cycle spent growing; the rest it holds and fades before growing again.")]
         [SerializeField, Range(0.2f, 0.95f)] private float growPart = 0.7f;
         [Tooltip("Each line of a building starts this much of a cycle after the previous one, so they don't move in lockstep.")]
-        [SerializeField, Range(0f, 0.5f)] private float lineStagger = 0.18f;
+        [SerializeField, Range(0f, 0.5f)] private float lineStagger = 0.33f;
         [Tooltip("Lines start this far from the building centre (just outside the icon), cross the halo and reach out across the gap beyond it.")]
         [SerializeField] private float startOffset = 40f;
         [Tooltip("Seconds to fade in when a building turns out unconnected.")]
@@ -124,7 +124,8 @@ namespace CityTwin.UI
                     Vector2 dir = (target - s.Position) / dist;
 
                     // Slow growth from the icon out towards the target, then a fade, then again. Never all the way.
-                    float cycle = Mathf.Repeat(now / Mathf.Max(0.1f, reachPeriod) + t * lineStagger, 1f);
+                    // Every building starts at its own point in the cycle too, so arrows never all move at once.
+                    float cycle = Mathf.Repeat(now / Mathf.Max(0.1f, reachPeriod) + t * lineStagger + TileOffset(s.TileId), 1f);
                     float grow = Mathf.Clamp01(cycle / growPart);
                     grow = 1f - (1f - grow) * (1f - grow); // eases out: quick start, slow arrival
                     float fade = cycle <= growPart ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (cycle - growPart) / (1f - growPart));
@@ -161,6 +162,17 @@ namespace CityTwin.UI
             if (report == _lastReport) return;
             _lastReport = report;
             Debug.Log(report, this);
+        }
+
+        // A stable 0..1 start offset per building, from its id.
+        private static float TileOffset(string tileId)
+        {
+            unchecked
+            {
+                int h = 17;
+                foreach (char ch in tileId) h = h * 31 + ch;
+                return (h & 0xFFFF) / 65535f;
+            }
         }
 
         // The building's connection reach: its halo radius when the engine resolves it, else the road connect range.

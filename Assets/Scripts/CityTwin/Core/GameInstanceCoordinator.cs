@@ -173,9 +173,10 @@ namespace CityTwin.Core
 
             if (simulationEngine != null && buildingSpawner != null)
             {
+                // Reach = the halo as you see it on the table (tile scale and the shader's visible disc included).
                 simulationEngine.HaloRadiusResolver = (buildingId) =>
                 {
-                    if (buildingSpawner.TryGetEstimatedBuildingRadius(buildingId, out float r))
+                    if (buildingSpawner.TryGetVisibleHaloRadius(buildingId, out float r))
                         return r;
                     return 0f;
                 };
@@ -436,6 +437,9 @@ namespace CityTwin.Core
         public void SetTileScaleDebug(float scale)
         {
             buildingSpawner?.SetTileScale(scale);
+            // The reach follows the drawn halo, which the tile scale sizes: reconnect everything.
+            simulationEngine?.RefreshAllTileConnections();
+            simulationEngine?.RecalculateMetrics();
             var cfg = configLoader != null ? configLoader.Config : null;
             if (cfg != null && cfg.Scoring != null && buildingSpawner != null)
                 cfg.Scoring.tileScale = buildingSpawner.TileScale;

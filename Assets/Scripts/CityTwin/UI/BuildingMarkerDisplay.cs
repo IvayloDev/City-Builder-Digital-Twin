@@ -245,6 +245,12 @@ namespace CityTwin.UI
             return _dotSprite;
         }
 
+        /// <summary>Material drawing the halo (its shader decides where the visible disc ends).</summary>
+        public Material HaloMaterial
+        {
+            get { EnsureReferences(); return haloImage != null ? haloImage.material : null; }
+        }
+
         /// <summary>The building this marker shows (set by SetBuilding).</summary>
         public string BuildingId => _currentBuildingId;
 

@@ -11608,7 +11608,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 32f2e6f069f234273bc2065313ec9165, type: 3}
   m_Name: 
   m_EditorClassIdentifier: CityTwin::CityTwin.Simulation.SimulationEngine
-  _connectionRangeOffset: 25
+  _connectionRangeOffset: 0
   _hubConnectionRangeBonus: 35
 --- !u!114 &894284522082318943
 MonoBehaviour:
