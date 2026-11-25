@@ -42,11 +42,14 @@ namespace CityTwin.UI
         [SerializeField, Range(0f, 2f)] private float fadeInSeconds = 0.4f;
         [Tooltip("0 = show for as long as the building is unconnected. Otherwise only this many seconds after it was put down or moved.")]
         [SerializeField, Range(0f, 30f)] private float showSeconds = 0f;
+        [Tooltip("A move shorter than this (content units) is camera jitter, not the building being moved: it doesn't restart the show timer.")]
+        [SerializeField] private float moveThreshold = 30f;
 
         private SimulationEngine _engine;
         private BuildingSpawner _spawner;
         private DashedLinesGraphic _graphic;
-        private readonly Dictionary<string, (Vector2 pos, float since)> _seen = new Dictionary<string, (Vector2, float)>();
+        // Per unconnected building: where it was last put down (for showSeconds), when, and its current fade-in strength.
+        private readonly Dictionary<string, (Vector2 pos, float since, float strength)> _seen = new Dictionary<string, (Vector2, float, float)>();
         private readonly List<string> _stale = new List<string>();
         private readonly HashSet<string> _present = new HashSet<string>();
         private readonly List<(Vector2 target, float dist)> _targets = new List<(Vector2, float)>();
@@ -88,12 +91,16 @@ namespace CityTwin.UI
                 if (s.Connected || s.Inactive || s.OverlapInvalid || string.IsNullOrEmpty(s.TileId)) continue;
                 _present.Add(s.TileId);
 
-                // Fade in when it shows up unconnected; restart the show timer whenever it moves.
-                if (!_seen.TryGetValue(s.TileId, out var seen) || (seen.pos - s.Position).sqrMagnitude > 4f)
-                    _seen[s.TileId] = seen = (s.Position, now);
-                float age = now - seen.since;
-                float strength = fadeInSeconds > 0f ? Mathf.Clamp01(age / fadeInSeconds) : 1f;
-                if (showSeconds > 0f) strength *= Mathf.Clamp01((showSeconds - age) / 0.6f);
+                // Fade in once when it shows up unconnected. Camera jitter moves tiles a few units every frame, so only a
+                // real move (beyond moveThreshold) restarts the show timer, and it never resets the fade.
+                if (!_seen.TryGetValue(s.TileId, out var seen))
+                    seen = (s.Position, now, 0f);
+                else if ((seen.pos - s.Position).sqrMagnitude > moveThreshold * moveThreshold)
+                    seen = (s.Position, now, seen.strength);
+                seen.strength = fadeInSeconds > 0f ? Mathf.MoveTowards(seen.strength, 1f, Time.unscaledDeltaTime / fadeInSeconds) : 1f;
+                _seen[s.TileId] = seen;
+                float strength = seen.strength;
+                if (showSeconds > 0f) strength *= Mathf.Clamp01((showSeconds - (now - seen.since)) / 0.6f);
                 if (strength <= 0.001f) continue;
 
                 float reach = ReachOf(s.BuildingId);
