@@ -31,7 +31,9 @@ namespace CityTwin.UI
 
         [Header("Growing")]
         [Tooltip("How far the line gets across the gap between the building's reach and its target. Kept below 1 so it never arrives.")]
-        [SerializeField, Range(0f, 1f)] private float reachMax = 0.85f;
+        [SerializeField, Range(0f, 1f)] private float reachMax = 0.75f;
+        [Tooltip("Always leave at least this much of a gap before the target (content units), so a line never looks connected.")]
+        [SerializeField] private float minGap = 45f;
         [Tooltip("Seconds for one grow-and-fade cycle (slow).")]
         [SerializeField, Range(0.5f, 8f)] private float reachPeriod = 3.2f;
         [Tooltip("Part of the cycle spent growing; the rest it holds and fades before growing again.")]
@@ -122,7 +124,8 @@ namespace CityTwin.UI
                     float grow = Mathf.Clamp01(cycle / growPart);
                     grow = 1f - (1f - grow) * (1f - grow); // eases out: quick start, slow arrival
                     float fade = cycle <= growPart ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (cycle - growPart) / (1f - growPart));
-                    float end = start + (edge + (dist - edge) * reachMax - start) * grow;
+                    float full = Mathf.Min(edge + (dist - edge) * reachMax, dist - minGap);
+                    float end = start + (full - start) * grow;
                     if (end <= start + 1f) continue;
 
                     Color c = color;
