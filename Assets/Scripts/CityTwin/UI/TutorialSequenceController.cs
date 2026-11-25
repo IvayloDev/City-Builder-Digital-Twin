@@ -69,9 +69,6 @@ namespace CityTwin.UI
         [SerializeField] private float rippleHintXFraction = -0.05f;
         [Tooltip("Extra downward shift of the hint spot in play-field pixels.")]
         [SerializeField] private float rippleHintYExtraPx = 30f;
-        [SerializeField] private float rippleHintRadius = 30f;
-        [Tooltip("Radians/second the ripple hint orbits at (movement is what makes the wake visible).")]
-        [SerializeField] private float rippleHintSpeed = 2.5f;
 
         [Header("Score-band popup")]
         [Tooltip("Popup for score-band messages. If null, reuses the first tutorial popup.")]
@@ -561,8 +558,6 @@ namespace CityTwin.UI
 
         [Tooltip("Color of the small glowing ring marking the placement-hint spot.")]
         [SerializeField] private Color rippleMarkerColor = new Color(0.35f, 0.9f, 1f, 0.9f);
-        [Tooltip("Diameter of the placement-hint ring in play-field pixels.")]
-        [SerializeField] private float rippleMarkerSize = 52f;
         private readonly List<(Transform t, Vector3 scale)> _revealHubScales = new List<(Transform, Vector3)>();
 
         /// <summary>Round-intro reveal: the road network draws in and traffic starts flowing — but
