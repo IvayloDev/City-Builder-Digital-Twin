@@ -5,10 +5,10 @@ using CityTwin.Simulation;
 namespace CityTwin.UI
 {
     /// <summary>
-    /// Why didn't my building connect? A building that is too far from every bus stop and city centre shows a few dashed
-    /// "ghost" lines reaching from it towards the nearest ones. The dashes march outward, the line keeps stretching and
-    /// falling back, and it always fades out before it gets there: the gap is the answer. Fewer and fainter than real
-    /// connections. Lives on the game instance root next to <see cref="PlacementFxController"/>, which adds it.
+    /// Why didn't my building connect? A building that is too far from every bus stop and city centre shows a few thin
+    /// "ghost" lines slowly growing from it towards the nearest ones, as thin as the real connections. Each grows, fades,
+    /// and starts again, and it always stops short of its target: the gap is the answer. Lives on the game instance
+    /// root next to <see cref="PlacementFxController"/>, which adds it.
     /// </summary>
     public class GhostConnections : MonoBehaviour
     {
@@ -24,20 +24,20 @@ namespace CityTwin.UI
 
         [Header("Look")]
         [SerializeField] private Color color = new Color(1f, 0.25f, 0.55f, 1f);
-        [Tooltip("Strength of the line; it fades out over its last part.")]
-        [SerializeField, Range(0f, 1f)] private float alpha = 0.85f;
-        [SerializeField, Range(1f, 16f)] private float width = 7f;
-        [SerializeField, Range(2f, 60f)] private float dashLength = 16f;
-        [SerializeField, Range(2f, 60f)] private float gapLength = 10f;
-        [Tooltip("How fast the dashes march outward (units per second).")]
-        [SerializeField, Range(0f, 200f)] private float marchSpeed = 45f;
+        [Tooltip("Strength of the line; its tip fades out.")]
+        [SerializeField, Range(0f, 1f)] private float alpha = 0.9f;
+        [Tooltip("Line width. 0 = the same as the real building connections (Hub Connection Renderer).")]
+        [SerializeField, Range(0f, 16f)] private float width = 0f;
 
-        [Header("Reaching")]
-        [Tooltip("How far the line gets across the gap between the building's reach and the target, at its shortest and longest. Kept below 1 so it never arrives.")]
-        [SerializeField, Range(0f, 1f)] private float reachMin = 0.55f;
-        [SerializeField, Range(0f, 1f)] private float reachMax = 0.9f;
-        [Tooltip("Seconds for one stretch-and-fall-back.")]
-        [SerializeField, Range(0.3f, 6f)] private float reachPeriod = 1.8f;
+        [Header("Growing")]
+        [Tooltip("How far the line gets across the gap between the building's reach and its target. Kept below 1 so it never arrives.")]
+        [SerializeField, Range(0f, 1f)] private float reachMax = 0.85f;
+        [Tooltip("Seconds for one grow-and-fade cycle (slow).")]
+        [SerializeField, Range(0.5f, 8f)] private float reachPeriod = 3.2f;
+        [Tooltip("Part of the cycle spent growing; the rest it holds and fades before growing again.")]
+        [SerializeField, Range(0.2f, 0.95f)] private float growPart = 0.7f;
+        [Tooltip("Each line of a building starts this much of a cycle after the previous one, so they don't move in lockstep.")]
+        [SerializeField, Range(0f, 0.5f)] private float lineStagger = 0.18f;
         [Tooltip("Lines start this far from the building centre (just outside the icon), cross the halo and reach out across the gap beyond it.")]
         [SerializeField] private float startOffset = 40f;
         [Tooltip("Seconds to fade in when a building turns out unconnected.")]
@@ -56,11 +56,13 @@ namespace CityTwin.UI
         private readonly HashSet<string> _present = new HashSet<string>();
         private readonly List<(Vector2 target, float dist)> _targets = new List<(Vector2, float)>();
         private string _lastReport;
+        private HubConnectionRenderer _connections;
 
         private void Awake()
         {
             _engine = GetComponentInChildren<SimulationEngine>(true) ?? GetComponentInParent<SimulationEngine>();
             _spawner = GetComponentInChildren<BuildingSpawner>(true) ?? GetComponentInParent<BuildingSpawner>();
+            _connections = GetComponentInChildren<HubConnectionRenderer>(true) ?? GetComponentInParent<HubConnectionRenderer>();
         }
 
         private void OnDisable()
@@ -86,8 +88,6 @@ namespace CityTwin.UI
             var states = _engine.TileStates;
             var graph = _engine.TransitGraph;
             var hubs = _engine.HubPositions;
-            float wave = 0.5f - 0.5f * Mathf.Cos(now * Mathf.PI * 2f / Mathf.Max(0.1f, reachPeriod));
-            float reach01 = Mathf.Lerp(Mathf.Min(reachMin, reachMax), Mathf.Max(reachMin, reachMax), wave);
 
             for (int i = 0; i < states.Count; i++)
             {
@@ -110,18 +110,24 @@ namespace CityTwin.UI
                 float reach = ReachOf(s.BuildingId);
                 FindTargets(s.Position, Mathf.Max(minSearchRange, reach * searchRangeMultiplier), graph, hubs);
                 float start = startOffset; // from the icon's edge, through the halo, out across the gap
-                Color c = color;
-                c.a = alpha * strength;
                 for (int t = 0; t < _targets.Count; t++)
                 {
                     var (target, dist) = _targets[t];
-                    if (dist <= Mathf.Max(start, reach) + 4f) continue;
-                    Vector2 dir = (target - s.Position) / dist;
-                    // Across the gap between its reach and the target, never all the way: the gap left is why.
-                    Vector2 from = s.Position + dir * start;
                     float edge = Mathf.Max(start, reach); // where its reach ends
-                    Vector2 to = s.Position + dir * (edge + (dist - edge) * reach01);
-                    _graphic.Lines.Add(new DashedLinesGraphic.Line { From = from, To = to, Color = c });
+                    if (dist <= edge + 4f) continue;
+                    Vector2 dir = (target - s.Position) / dist;
+
+                    // Slow growth from the icon out towards the target, then a fade, then again. Never all the way.
+                    float cycle = Mathf.Repeat(now / Mathf.Max(0.1f, reachPeriod) + t * lineStagger, 1f);
+                    float grow = Mathf.Clamp01(cycle / growPart);
+                    grow = 1f - (1f - grow) * (1f - grow); // eases out: quick start, slow arrival
+                    float fade = cycle <= growPart ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (cycle - growPart) / (1f - growPart));
+                    float end = start + (edge + (dist - edge) * reachMax - start) * grow;
+                    if (end <= start + 1f) continue;
+
+                    Color c = color;
+                    c.a = alpha * strength * fade;
+                    _graphic.Lines.Add(new DashedLinesGraphic.Line { From = s.Position + dir * start, To = s.Position + dir * end, Color = c });
                 }
             }
 
@@ -130,10 +136,11 @@ namespace CityTwin.UI
             foreach (var id in _seen.Keys) if (!_present.Contains(id)) _stale.Add(id);
             foreach (var id in _stale) _seen.Remove(id);
 
-            _graphic.Width = width;
-            _graphic.DashLength = dashLength;
-            _graphic.GapLength = gapLength;
-            _graphic.Phase = now * marchSpeed;
+            // A continuous thin line (one "dash" longer than any line), as wide as the real connections.
+            _graphic.Width = width > 0f ? width : (_connections != null ? _connections.BuildingStopThickness : 3f);
+            _graphic.DashLength = 100000f;
+            _graphic.GapLength = 1f;
+            _graphic.Phase = 0f;
             _graphic.SetVerticesDirty();
         }
 

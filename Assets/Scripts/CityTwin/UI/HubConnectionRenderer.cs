@@ -247,17 +247,20 @@ namespace CityTwin.UI
                         ? buildingStopCloseColor
                         : buildingStopFarColor;
 
+                    bool isNew = false;
                     if (!_buildingStopLines.TryGetValue(key, out IConnectionVisual visual))
                     {
                         visual = Acquire(brParent);
                         if (visual != null)
                             _buildingStopLines[key] = visual;
+                        isNew = true;
                     }
                     if (visual != null)
                     {
                         visual.UpdateEndpoints(from, to);
                         ApplyStyle(visual, lineColor, buildingStopThickness);
                         visual.SetActive(true);
+                        if (isNew) Flash(visual); // the building just connected to this stop
                     }
                 }
             }
@@ -284,17 +287,20 @@ namespace CityTwin.UI
                     Vector2 from = RootToHolderSpace(buildingPos, root, brParent);
                     Vector2 to = RootToHolderSpace(hc.HubPosition, root, brParent);
 
+                    bool isNew = false;
                     if (!_buildingHubLines.TryGetValue(key, out IConnectionVisual visual))
                     {
                         visual = Acquire(brParent);
                         if (visual != null)
                             _buildingHubLines[key] = visual;
+                        isNew = true;
                     }
                     if (visual != null)
                     {
                         visual.UpdateEndpoints(from, to);
                         ApplyStyle(visual, buildingHubColor, buildingHubThickness);
                         visual.SetActive(true);
+                        if (isNew) Flash(visual); // the building just connected to this city centre
                     }
                 }
             }
@@ -838,6 +844,24 @@ namespace CityTwin.UI
             if (!(visual is MonoBehaviour mb) || mb == null) return;
             var graphic = mb.GetComponent<Graphic>();
             if (graphic != null) graphic.color = color;
+        }
+
+        /// <summary>Width of building-to-stop connection lines (ghost connections match it).</summary>
+        public float BuildingStopThickness => buildingStopThickness;
+
+        [Header("Connect flash")]
+        [Tooltip("A building's connection lines flash when they first appear (the building just connected).")]
+        [SerializeField] private bool flashOnConnect = true;
+        [SerializeField, Range(0.1f, 3f)] private float flashSeconds = 0.8f;
+        [Tooltip("Line width at the start of the flash, as a multiple of its normal width.")]
+        [SerializeField, Range(1f, 6f)] private float flashWidth = 3f;
+
+        private void Flash(IConnectionVisual visual)
+        {
+            if (!flashOnConnect || !(visual is MonoBehaviour mb) || mb == null) return;
+            var flash = mb.GetComponent<ConnectionFlash>();
+            if (flash == null) flash = mb.gameObject.AddComponent<ConnectionFlash>();
+            flash.Play(flashSeconds, flashWidth);
         }
 
         private static void ApplyStyle(IConnectionVisual visual, Color color, float thickness)

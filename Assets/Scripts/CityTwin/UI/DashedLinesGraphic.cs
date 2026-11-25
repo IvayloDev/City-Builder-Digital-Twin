@@ -24,8 +24,8 @@ namespace CityTwin.UI
         /// <summary>Dash offset along the line (units); grow it over time to march the dashes outward.</summary>
         public float Phase;
 
-        // Full strength for the first 55% of the line, then fading to nothing at its tip.
-        private static float Fade(float t) => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1f, t));
+        // Full strength for the first 70% of the line, then fading to nothing at its tip.
+        private static float Fade(float t) => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.7f, 1f, t));
 
         protected override void OnPopulateMesh(VertexHelper vh)
         {
@@ -45,17 +45,23 @@ namespace CityTwin.UI
                 {
                     float a = Mathf.Max(0f, s), b = Mathf.Min(length, s + DashLength);
                     if (b <= a) continue;
-                    Color ca = line.Color, cb = line.Color;
-                    ca.a *= Fade(a / length);
-                    cb.a *= Fade(b / length);
-                    int v = vh.currentVertCount;
-                    Vector2 pa = line.From + dir * a, pb = line.From + dir * b;
-                    vh.AddVert(pa - n, ca, Vector2.zero);
-                    vh.AddVert(pa + n, ca, Vector2.zero);
-                    vh.AddVert(pb + n, cb, Vector2.zero);
-                    vh.AddVert(pb - n, cb, Vector2.zero);
-                    vh.AddTriangle(v, v + 1, v + 2);
-                    vh.AddTriangle(v, v + 2, v + 3);
+                    // Split long pieces so the fade towards the tip stays smooth.
+                    int pieces = Mathf.Clamp(Mathf.CeilToInt((b - a) / 12f), 1, 64);
+                    for (int k = 0; k < pieces; k++)
+                    {
+                        float a0 = Mathf.Lerp(a, b, k / (float)pieces), b0 = Mathf.Lerp(a, b, (k + 1) / (float)pieces);
+                        Color ca = line.Color, cb = line.Color;
+                        ca.a *= Fade(a0 / length);
+                        cb.a *= Fade(b0 / length);
+                        int v = vh.currentVertCount;
+                        Vector2 pa = line.From + dir * a0, pb = line.From + dir * b0;
+                        vh.AddVert(pa - n, ca, Vector2.zero);
+                        vh.AddVert(pa + n, ca, Vector2.zero);
+                        vh.AddVert(pb + n, cb, Vector2.zero);
+                        vh.AddVert(pb - n, cb, Vector2.zero);
+                        vh.AddTriangle(v, v + 1, v + 2);
+                        vh.AddTriangle(v, v + 2, v + 3);
+                    }
                 }
             }
         }
