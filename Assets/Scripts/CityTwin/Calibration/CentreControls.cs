@@ -18,7 +18,7 @@ namespace CityTwin.Calibration
         private ProjectionOutputRig _rig;
         private float _nextLookup;
         private float _quitArmedUntil = -1f;
-        private GUIStyle _button, _danger, _status;
+        private GUIStyle _button, _danger, _status, _fps, _fpsShadow;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -50,7 +50,9 @@ namespace CityTwin.Calibration
                 _rig = FindFirstObjectByType<ProjectionOutputRig>();
                 _calibration = FindFirstObjectByType<ProjectionCalibrationController>();
             }
-            if (_rig == null || !_rig.isActiveAndEnabled || !MultiGame || ProjectionCalibrationController.AnyOpen) return;
+            // Every setup: in the middle of the ring with several games, in the top-left corner with one (its middle is map).
+            if (ProjectionCalibrationController.AnyOpen) return;
+            bool ring = _rig != null && _rig.isActiveAndEnabled && MultiGame;
             EnsureStyles();
 
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.6f, 2f);
@@ -61,9 +63,17 @@ namespace CityTwin.Calibration
             float w = Screen.width / scale, h = Screen.height / scale;
             var config = ConfigMenu();
             bool armed = Time.unscaledTime < _quitArmedUntil;
-            // Two rows under the FPS meter, in the black middle of the ring.
+            // The FPS readout, then two rows of buttons: in the black middle of the ring, or in the corner.
             float rowWidth = ButtonWidth * 2f + Gap;
-            float x = (w - rowWidth) * 0.5f, y = h * 0.5f + 10f;
+            float x = ring ? (w - rowWidth) * 0.5f : 16f;
+            float y = ring ? h * 0.5f - 30f : 16f;
+            if (CityTwin.UI.FpsMeter.Visible && !string.IsNullOrEmpty(CityTwin.UI.FpsMeter.Text))
+            {
+                var fps = new Rect(x, y, rowWidth, 34f);
+                GUI.Label(new Rect(fps.x + 1f, fps.y + 1f, fps.width, fps.height), CityTwin.UI.FpsMeter.Text, _fpsShadow);
+                GUI.Label(fps, CityTwin.UI.FpsMeter.Text, _fps);
+            }
+            y += 40f;
             if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), config != null && config.PickerOpen ? "CLOSE CONFIG" : "CONFIG", _button) && config != null)
                 config.TogglePicker();
             if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), "PROJECTOR", _button))
@@ -129,6 +139,10 @@ namespace CityTwin.Calibration
             _button = Make(new Color(0.157f, 0.184f, 0.247f), new Color(0.216f, 0.251f, 0.329f));
             _danger = Make(new Color(0.62f, 0.18f, 0.2f), new Color(0.78f, 0.24f, 0.26f));
             _status = new GUIStyle { alignment = TextAnchor.MiddleLeft, fontSize = 12, fontStyle = FontStyle.Bold };
+            _fps = new GUIStyle { alignment = TextAnchor.MiddleCenter, fontSize = 13, fontStyle = FontStyle.Bold, wordWrap = false };
+            _fps.normal.textColor = Color.green;
+            _fpsShadow = new GUIStyle(_fps);
+            _fpsShadow.normal.textColor = Color.black;
             _status.normal.textColor = Color.white;
             _status.hover.textColor = new Color(0.016f, 0.757f, 0.996f);
         }

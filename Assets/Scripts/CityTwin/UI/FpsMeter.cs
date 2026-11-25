@@ -4,13 +4,19 @@ using UnityEngine.InputSystem;
 namespace CityTwin.UI
 {
     /// <summary>
-    /// Frame rate in the centre of the main window (the empty middle of the ring of games), drawn over everything.
-    /// Averaged over half a second, with the slowest frame of that window so stutters show. F8 hides / shows it.
+    /// Frame rate, averaged over half a second, with the slowest frame of that window so stutters show. Shown with the
+    /// staff buttons (CONFIG, QUIT...) by CentreControls, not on the board. F8 hides / shows it.
     /// </summary>
     public sealed class FpsMeter : MonoBehaviour
     {
         private const float Window = 0.5f;
         private static bool _visible = true;
+        private static string _shared = "";
+
+        /// <summary>F8 toggles it.</summary>
+        public static bool Visible => _visible;
+        /// <summary>Latest reading, two lines.</summary>
+        public static string Text => _shared;
 
         private float _accum, _worst;
         private int _frames;
@@ -38,14 +44,18 @@ namespace CityTwin.UI
             if (_accum < Window) return;
             float fps = _frames / _accum;
             _text = $"{fps:0} FPS\n{_accum / _frames * 1000f:0.0} ms  (max {_worst * 1000f:0})";
+            _shared = _text;
             _accum = 0f;
             _worst = 0f;
             _frames = 0;
         }
 
+        // CentreControls draws the reading next to the staff buttons; this on-board copy is off unless switched on.
+        [SerializeField] private bool drawOnBoard = false;
+
         private void OnGUI()
         {
-            if (!_visible || string.IsNullOrEmpty(_text)) return;
+            if (!drawOnBoard || !_visible || string.IsNullOrEmpty(_text)) return;
             if (_style == null)
             {
                 _style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = false };

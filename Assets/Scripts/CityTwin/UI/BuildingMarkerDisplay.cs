@@ -55,6 +55,11 @@ namespace CityTwin.UI
         [SerializeField] private bool disconnectedAsRing = true;
         [Tooltip("Ring stroke width, in table units (the connection lines are 3).")]
         [SerializeField] private float reachRingWidth = 3f;
+        [SerializeField] private Color reachRingColor = Color.white;
+        [Tooltip("The ring flashes between this opacity and full, so an unconnected building catches the eye.")]
+        [SerializeField, Range(0f, 1f)] private float reachRingMinAlpha = 0.25f;
+        [Tooltip("Flashes per second.")]
+        [SerializeField, Range(0.1f, 4f)] private float reachRingFlashRate = 1.2f;
         private RingStrokeGraphic _reachRing;
         private bool _colourOnly;
         private float _markerScale = 1f;
@@ -422,7 +427,7 @@ namespace CityTwin.UI
                 _reachRing = go.AddComponent<RingStrokeGraphic>();
                 _reachRing.raycastTarget = false;
             }
-            _reachRing.color = DisconnectedColor;
+            _reachRing.color = reachRingColor;
             _reachRing.enabled = true;
             UpdateReachRing();
         }
@@ -438,6 +443,11 @@ namespace CityTwin.UI
             Transform table = transform.parent; // the content root the buildings sit on
             float local = _reachRing.transform.lossyScale.x, tableScale = table != null ? table.lossyScale.x : local;
             _reachRing.StrokeWidth = reachRingWidth * (local > 1e-6f ? tableScale / local : 1f);
+            // Flash: a smooth blink between faint and full.
+            float blink = 0.5f + 0.5f * Mathf.Cos(Time.unscaledTime * Mathf.PI * 2f * reachRingFlashRate);
+            Color c = reachRingColor;
+            c.a = reachRingColor.a * Mathf.Lerp(reachRingMinAlpha, 1f, blink);
+            _reachRing.color = c;
         }
     }
 }

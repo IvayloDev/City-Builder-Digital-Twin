@@ -60,21 +60,21 @@ namespace CityTwin.Calibration
 
         public static readonly TableSetup Pilot = new TableSetup(
             "pilot",
-            "1 screen, 1 play area",
+            "1 game (1 screen)",
             "Pilot: only play area 1 (the bottom game, camera on port 3333) runs; one projector centred on it. First setup, to prove the concept.",
             new[] { 0 },
             ProjectorCalibration.DefaultSingleProjectorLayout);
 
         public static readonly TableSetup TestRig = new TableSetup(
             "testrig",
-            "2 screens, 4 play areas",
+            "4 games, test rig (2 screens)",
             "Test rig: all four play areas; two projectors over the whole table, split along the diagonal gap between the games (A: top + left, B: bottom + right).",
             new[] { 0, 1, 2, 3 },
             ProjectorCalibration.DefaultTwoProjectorLayout);
 
         public static readonly TableSetup Circle = new TableSetup(
             "circle",
-            "4 screens, 1 circle",
+            "4 games, circle (4 screens)",
             "Four screens, one circle: all four play areas sit around a single table. One NDI source, \"4 Games\", " +
             "sends that circle after projector calibration. On the main window the same picture is packed into one square.",
             new[] { 0, 1, 2, 3 },

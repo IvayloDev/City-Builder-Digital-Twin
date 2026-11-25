@@ -23,7 +23,7 @@ namespace CityTwin.UI
         [SerializeField] private float minSearchRange = 500f;
 
         [Header("Look")]
-        [SerializeField] private Color color = new Color(1f, 0.25f, 0.55f, 1f);
+        [SerializeField] private Color color = Color.white;
         [Tooltip("Strength of the line; its tip fades out.")]
         [SerializeField, Range(0f, 1f)] private float alpha = 0.9f;
         [Tooltip("Line width. 0 = the same as the real building connections (Hub Connection Renderer).")]
