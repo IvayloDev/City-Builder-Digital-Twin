@@ -28,6 +28,10 @@ namespace CityTwin.UI
         [SerializeField, Range(0f, 1f)] private float alpha = 0.9f;
         [Tooltip("Line width. 0 = the same as the real building connections (Hub Connection Renderer).")]
         [SerializeField, Range(0f, 16f)] private float width = 0f;
+        [Tooltip("Thin open arrowhead at the tip, pointing where the line is heading (content units long; 0 = none).")]
+        [SerializeField, Range(0f, 60f)] private float arrowLength = 16f;
+        [Tooltip("Half-angle of the arrowhead (degrees): smaller = sleeker.")]
+        [SerializeField, Range(10f, 60f)] private float arrowAngle = 24f;
 
         [Header("Growing")]
         [Tooltip("How far the line gets across the gap between the building's reach and its target. Kept below 1 so it never arrives.")]
@@ -144,6 +148,8 @@ namespace CityTwin.UI
             _graphic.DashLength = 100000f;
             _graphic.GapLength = 1f;
             _graphic.Phase = 0f;
+            _graphic.ArrowLength = arrowLength;
+            _graphic.ArrowAngle = arrowAngle;
             _graphic.SetVerticesDirty();
         }
 

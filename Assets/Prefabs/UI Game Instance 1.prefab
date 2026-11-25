@@ -13388,10 +13388,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 5567868813287497981, guid: a061199386a9742f2a5b1f6901d94e58, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 3367165832251094094}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 7243324766535440047, guid: a061199386a9742f2a5b1f6901d94e58, type: 3}
 --- !u!224 &4587394163941967095 stripped
 RectTransform:
@@ -13403,19 +13400,6 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 5567868813287497981, guid: a061199386a9742f2a5b1f6901d94e58, type: 3}
   m_PrefabInstance: {fileID: 3898599562152965068}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &3367165832251094094
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8889983115932783409}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 31a19414c41e5ae4aae2af33fee712f6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Mask
-  m_ShowMaskGraphic: 1
 --- !u!1001 &4218406781864953227
 PrefabInstance:
   m_ObjectHideFlags: 0

@@ -23,9 +23,29 @@ namespace CityTwin.UI
         public float GapLength = 10f;
         /// <summary>Dash offset along the line (units); grow it over time to march the dashes outward.</summary>
         public float Phase;
+        /// <summary>Thin open arrowhead at each line's tip, pointing along it. 0 = none.</summary>
+        public float ArrowLength;
+        /// <summary>Half-angle between the arrowhead's two strokes and the line, in degrees.</summary>
+        public float ArrowAngle = 26f;
+        /// <summary>Arrowhead strength relative to the line's own strength (the tip of the line itself fades out).</summary>
+        public float ArrowAlpha = 0.9f;
 
         // Full strength for the first 70% of the line, then fading to nothing at its tip.
         private static float Fade(float t) => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.7f, 1f, t));
+
+        private static void AddStroke(VertexHelper vh, Vector2 a, Vector2 b, float half, Color ca, Color cb)
+        {
+            Vector2 d = b - a;
+            if (d.sqrMagnitude < 1e-4f) return;
+            Vector2 n = new Vector2(-d.y, d.x).normalized * half;
+            int v = vh.currentVertCount;
+            vh.AddVert(a - n, ca, Vector2.zero);
+            vh.AddVert(a + n, ca, Vector2.zero);
+            vh.AddVert(b + n, cb, Vector2.zero);
+            vh.AddVert(b - n, cb, Vector2.zero);
+            vh.AddTriangle(v, v + 1, v + 2);
+            vh.AddTriangle(v, v + 2, v + 3);
+        }
 
         protected override void OnPopulateMesh(VertexHelper vh)
         {
@@ -39,6 +59,19 @@ namespace CityTwin.UI
                 float length = d.magnitude;
                 if (length < 1f || line.Color.a <= 0.001f) continue;
                 Vector2 dir = d / length, n = new Vector2(-dir.y, dir.x) * half;
+                if (ArrowLength > 0.5f)
+                {
+                    // Two hairline strokes from the tip back along the line, fading towards their open ends.
+                    Color tip = line.Color, tail = line.Color;
+                    tip.a *= ArrowAlpha;
+                    tail.a *= ArrowAlpha * 0.35f;
+                    float arrowHalf = Mathf.Max(0.25f, half * 0.75f);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        Vector2 back = (Vector2)(Quaternion.Euler(0f, 0f, side * ArrowAngle) * (-dir));
+                        AddStroke(vh, line.To, line.To + back * Mathf.Min(ArrowLength, length * 0.6f), arrowHalf, tip, tail);
+                    }
+                }
                 // First dash starts where the marching phase puts it (may begin before 0 and get clipped).
                 float start = Mathf.Repeat(Phase, period) - period;
                 for (float s = start; s < length; s += period)
