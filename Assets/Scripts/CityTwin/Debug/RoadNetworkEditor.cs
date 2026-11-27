@@ -15,10 +15,9 @@ using CityTwin.UI;
 ///  - road extension endpoints — orange; dragging pins that end as a manual override.
 /// Handles are clamped to the screen so endpoints near the fan edge stay grabbable.
 ///
-/// Save writes StreamingAssets/road_layout.json — ONE shared file for all game
-/// instances, versioned with the repo so layouts travel between machines. The layout
-/// loads at runtime on every platform, and the editing UI works in builds too (opened
-/// from the playtest menu), so the map can be tuned on the installation hardware.
+/// Save writes StreamingAssets/road_layout.json for the active preset. Game instances
+/// use the saved layout when that preset is selected. The editor also works in builds
+/// through the playtest menu, so the map can be tuned on the installation hardware.
 /// </summary>
 public class RoadNetworkEditor : MonoBehaviour
 {
@@ -45,17 +44,14 @@ public class RoadNetworkEditor : MonoBehaviour
     [System.Serializable]
     private class SavedLayout
     {
-        [Tooltip("Name of the hub layout preset this layout was built on. Pins the preset at startup/restart so the custom map always loads on the right hubs.")]
+        [Tooltip("The hub preset this custom road layout belongs to.")]
         public string preset = "";
         public List<SavedV2> hubs = new List<SavedV2>();
         public List<SavedExtension> extensions = new List<SavedExtension>();
         public List<SavedWaypoint> waypoints = new List<SavedWaypoint>();
     }
 
-    /// <summary>All game instances share one layout file: the quadrants are copies of the same
-    /// map, and the old per-instance naming (road_layout_&lt;GameObject name&gt;.json) meant a layout
-    /// edited on instance 1 never reached the other three copies. Loading goes through
-    /// RoadLayoutStore so WebGL (where StreamingAssets is a URL, not a directory) works too.</summary>
+    /// <summary>All game instances read the same layout file through RoadLayoutStore, including on WebGL.</summary>
     public static string SharedLayoutPath => RoadLayoutStore.SharedPath;
     private static string SharedPath => SharedLayoutPath;
 
@@ -90,11 +86,6 @@ public class RoadNetworkEditor : MonoBehaviour
 
     private IEnumerator Start()
     {
-        // Subscribe BEFORE the first apply: on WebGL the saved layout arrives over HTTP and
-        // HubLayoutManager may re-pin its preset while the first apply is still waiting on the
-        // fetch - subscribing late would miss that event and leave the wrong map until restart.
-        // Round restarts also re-pick the preset; re-applying on every activation keeps the
-        // custom map alive the whole day, not just the first round.
         _layoutManager = GetComponentInChildren<HubLayoutManager>(true);
         if (_layoutManager == null && coordinator != null)
             _layoutManager = coordinator.GetComponentInChildren<HubLayoutManager>(true);
@@ -110,7 +101,13 @@ public class RoadNetworkEditor : MonoBehaviour
 
     private void HandlePresetActivated()
     {
-        if (isActiveAndEnabled) StartCoroutine(ApplyWhenHubsReady());
+        if (!isActiveAndEnabled) return;
+
+        // Clear the previous preset's road edits before the coordinator rebuilds the city.
+        connectionRenderer?.ClearExtensionOverrides();
+        connectionRenderer?.ClearWaypoints();
+        if (RoadLayoutStore.Resolved) LoadAndApply();
+        else StartCoroutine(ApplyWhenHubsReady());
     }
 
     private IEnumerator ApplyWhenHubsReady()
@@ -150,8 +147,7 @@ public class RoadNetworkEditor : MonoBehaviour
 
         var data = new SavedLayout();
 
-        // Record the active preset: it pins the map at startup/restart so this layout is
-        // always applied to the hubs it was built on (instead of a random preset).
+        // Record which preset owns the saved roads and hub positions.
         var lm = _layoutManager != null ? _layoutManager : GetComponentInChildren<HubLayoutManager>(true);
         if (lm == null && coordinator != null) lm = coordinator.GetComponentInChildren<HubLayoutManager>(true);
         data.preset = lm != null && lm.ActivePreset != null ? lm.ActivePreset.gameObject.name : "";
@@ -189,7 +185,7 @@ public class RoadNetworkEditor : MonoBehaviour
             }
             _statusOk = true;
             _status = $"Saved (shared, all instances): {data.hubs.Count} hubs, {data.extensions.Count} ends, {data.waypoints.Count} bends"
-                    + (string.IsNullOrEmpty(data.preset) ? "" : $" - map pinned to '{data.preset}'");
+                    + (string.IsNullOrEmpty(data.preset) ? "" : $" for '{data.preset}'");
             Debug.Log("[RoadNetworkEditor] Saved shared road layout (preset '" + data.preset + "'): " + SharedPath);
         }
         catch (System.Exception e)
@@ -211,13 +207,26 @@ public class RoadNetworkEditor : MonoBehaviour
             return;
         }
         if (hubRegistry == null || connectionRenderer == null) return;
-        Debug.Log("[RoadNetworkEditor] Applying road layout from " + SharedPath);
-
         SavedLayout data;
         try { data = JsonUtility.FromJson<SavedLayout>(json); }
         catch (System.Exception e) { Debug.LogWarning("[RoadNetworkEditor] Failed to parse layout: " + e.Message); return; }
         if (data == null) return;
 
+        if (_layoutManager != null)
+        {
+            var activePreset = _layoutManager.ActivePreset;
+            bool belongsToPreset = activePreset != null && (string.IsNullOrEmpty(data.preset)
+                ? activePreset == _layoutManager.FirstPreset
+                : activePreset.name == data.preset);
+            if (!belongsToPreset)
+            {
+                _statusOk = true;
+                _status = "No saved roads for this preset.";
+                return;
+            }
+        }
+
+        Debug.Log("[RoadNetworkEditor] Applying road layout from " + SharedPath);
         hubRegistry.FetchHubs();
         var hubs = hubRegistry.Hubs;
         if (data.hubs != null && data.hubs.Count == hubs.Count)

@@ -9,14 +9,10 @@ namespace CityTwin.Core
     /// Each preset is a child GameObject containing ResidentialHubMono instances
     /// and its own connection configuration.
     /// All non-selected presets are deactivated so HubRegistry only finds the active hubs.
-    ///
-    /// A saved custom road layout (StreamingAssets/road_layout.json) pins its preset: when the
-    /// file names a preset, that preset ALWAYS loads — launch and every restart — so hand-tuned
-    /// maps are deterministic. Without a saved layout the preset is random, as before.
     /// </summary>
     public class HubLayoutManager : MonoBehaviour
     {
-        [Tooltip("All available hub layout presets. Startup picks the preset pinned by the saved road layout, or a random one when no layout is saved.")]
+        [Tooltip("Layouts to choose from at random on launch and each round restart.")]
         [SerializeField] private List<HubLayoutPreset> presets = new List<HubLayoutPreset>();
 
         [Header("Random background")]
@@ -25,92 +21,41 @@ namespace CityTwin.Core
         [Tooltip("The Image component that displays the game background.")]
         [SerializeField] private Image backgroundImage;
 
-        /// <summary>The preset that was selected this session. Set in Awake.</summary>
+        /// <summary>The first authored preset, used to associate older road layouts that have no preset name.</summary>
+        public HubLayoutPreset FirstPreset => presets?.Find(preset => preset != null);
+
+        /// <summary>The preset currently active for this table.</summary>
         public HubLayoutPreset ActivePreset { get; private set; }
 
-        /// <summary>Fired after a preset is activated (startup and every restart). The road
-        /// layout editor re-applies the saved layout on this signal.</summary>
+        /// <summary>Fired on launch and each round restart after the selected preset is active.</summary>
         public event System.Action OnPresetActivated;
 
-        /// <summary>Just the preset name out of road_layout.json — the rest is the editor's.</summary>
-        [System.Serializable] private class LayoutPeek { public string preset; }
+        private void Awake() => PickPresetForRound();
 
-        private void Awake()
-        {
-            PickPresetForRound();
-            // On WebGL the saved layout arrives over HTTP after Awake, so the first pick is
-            // random. Re-pin to the saved preset as soon as the layout JSON is available.
-            StartCoroutine(RepinWhenLayoutLoaded());
-        }
-
-        private System.Collections.IEnumerator RepinWhenLayoutLoaded()
-        {
-            yield return RoadLayoutStore.EnsureLoaded();
-            int pinned = FindSavedPresetIndex();
-            if (pinned >= 0 && presets[pinned] != ActivePreset)
-                ActivateIndex(pinned);
-        }
-
-        /// <summary>Select the preset for a round: the one pinned by the saved road layout when
-        /// present, otherwise random. Safe to call at runtime for restart flows.</summary>
+        /// <summary>Pick a random preset, skipping the current one if another is available.</summary>
         public void PickPresetForRound()
         {
-            if (presets == null || presets.Count == 0)
+            var choices = presets?.FindAll(preset => preset != null && preset != ActivePreset);
+            var next = choices != null && choices.Count > 0
+                ? choices[Random.Range(0, choices.Count)]
+                : FirstPreset;
+            if (next == null)
             {
                 Debug.LogWarning("[HubLayoutManager] No presets assigned.");
                 return;
             }
 
-            int index = FindSavedPresetIndex();
-            if (index < 0) index = Random.Range(0, presets.Count);
-            ActivateIndex(index);
-        }
-
-        /// <summary>Legacy entry point; routes through the saved-first rule.</summary>
-        public void PickRandomPreset() => PickPresetForRound();
-
-        private void ActivateIndex(int index)
-        {
-            for (int i = 0; i < presets.Count; i++)
+            foreach (var preset in presets)
             {
-                if (presets[i] == null) continue;
-                presets[i].gameObject.SetActive(i == index);
+                if (preset != null) preset.gameObject.SetActive(preset == next);
             }
 
-            ActivePreset = presets[index];
-
+            ActivePreset = next;
             ApplyRandomBackground();
             OnPresetActivated?.Invoke();
         }
 
-        /// <summary>Index of the preset pinned by the saved road layout, or -1 when there is no
-        /// saved layout / no pin / the pinned preset no longer exists (all logged).</summary>
-        private int FindSavedPresetIndex()
-        {
-            try
-            {
-                // Read the cached JSON (RoadLayoutStore handles disk vs WebGL HTTP). Before the
-                // store resolves this returns -1 and the round starts on a random preset;
-                // RepinWhenLayoutLoaded corrects it once the layout arrives.
-                if (!RoadLayoutStore.Resolved || string.IsNullOrEmpty(RoadLayoutStore.Json)) return -1;
-                var peek = JsonUtility.FromJson<LayoutPeek>(RoadLayoutStore.Json);
-                if (peek == null || string.IsNullOrEmpty(peek.preset)) return -1;
-
-                for (int i = 0; i < presets.Count; i++)
-                    if (presets[i] != null && presets[i].gameObject.name == peek.preset)
-                    {
-                        Debug.Log($"[HubLayoutManager] Saved road layout pins preset '{peek.preset}'.");
-                        return i;
-                    }
-
-                Debug.LogWarning($"[HubLayoutManager] Saved road layout names preset '{peek.preset}' but no such preset exists - picking random.");
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning("[HubLayoutManager] Could not read saved road layout: " + e.Message);
-            }
-            return -1;
-        }
+        public void PickRandomPreset() => PickPresetForRound();
 
         private void ApplyRandomBackground()
         {

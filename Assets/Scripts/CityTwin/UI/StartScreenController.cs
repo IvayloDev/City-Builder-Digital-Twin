@@ -66,11 +66,12 @@ namespace CityTwin.UI
             if (inactivityPopup == null) inactivityPopup = GetComponentInChildren<InactivityPopupController>(true) ?? GetComponentInParent<InactivityPopupController>();
         }
 
-        // Start screen up: only its graphics and the map underneath. Faded, not deactivated, so nothing stops running.
+        // Keep gameplay layers hidden while restart and tutorial transitions update their fades.
         private void LateUpdate()
         {
             bool hide = overlayRoot != null && overlayRoot.activeInHierarchy;
-            if (hide == _hidingGame && (!hide || _hiddenGroups.Count > 0)) return;
+            if (!hide && !_hidingGame) return;
+            bool enteringStartScreen = hide && !_hidingGame;
             _hidingGame = hide;
             if (hide && _hiddenGroups.Count == 0 && overlayRoot.transform.parent != null)
             {
@@ -87,13 +88,13 @@ namespace CityTwin.UI
             {
                 var group = _hiddenGroups[i];
                 if (group == null) continue;
-                if (hide)
-                {
-                    _hiddenAlpha[i] = group.alpha; // their own fades (tutorial, end screen) get back what they had
-                    group.alpha = 0f;
-                }
-                else group.alpha = _hiddenAlpha[i];
-                group.blocksRaycasts = !hide;
+                if (enteringStartScreen) _hiddenAlpha[i] = group.alpha;
+
+                float targetAlpha = hide ? 0f : _hiddenAlpha[i];
+                if (group.alpha != targetAlpha) group.alpha = targetAlpha;
+
+                bool allowRaycasts = !hide;
+                if (group.blocksRaycasts != allowRaycasts) group.blocksRaycasts = allowRaycasts;
             }
         }
 

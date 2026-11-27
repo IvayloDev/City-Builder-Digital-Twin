@@ -7,7 +7,7 @@ using UnityEngine.Networking;
 
 /// <summary>
 /// Loads StreamingAssets/road_layout.json once per session and caches the raw JSON for
-/// every consumer (RoadNetworkEditor applies it, HubLayoutManager peeks the pinned preset).
+/// game instance. RoadNetworkEditor applies it when the corresponding preset is selected.
 /// Desktop and editor read straight from disk; WebGL must fetch over HTTP because
 /// Application.streamingAssetsPath is a URL there - File.Exists on it is always false,
 /// which is why builds used to silently fall back to the default random map.

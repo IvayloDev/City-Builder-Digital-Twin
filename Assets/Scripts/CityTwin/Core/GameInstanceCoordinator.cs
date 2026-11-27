@@ -241,9 +241,8 @@ namespace CityTwin.Core
         }
 
         /// <summary>
-        /// Local per-instance restart. Clears all placed tiles, resets budget, re-picks the hub
-        /// layout preset (the one pinned by a saved road layout, else random), rebuilds the
-        /// transit graph, and restarts the session timer.
+        /// Local per-instance restart. Clears all placed tiles, resets budget, picks a random
+        /// hub layout, rebuilds the transit graph, and restarts the session timer.
         /// Does NOT reload the scene — other game instances are unaffected.
         /// </summary>
         public void RestartGame()
