@@ -5,6 +5,7 @@ using CityTwin.Input;
 using CityTwin.Simulation;
 using CityTwin.Config;
 using CityTwin.UI;
+using CityTwin.Audio;
 
 namespace CityTwin.Core
 {
@@ -55,6 +56,13 @@ namespace CityTwin.Core
         private readonly Dictionary<string, TilePose> _parkedDuringTutorial = new Dictionary<string, TilePose>();
         private bool _tutorialCompleteHooked;
         private int _overBudgetCounter;
+
+        [Header("Sound")]
+        [Tooltip("A refused tile (on another building, or over budget) sounds only if it is still refused this long after it " +
+                 "was put down: a tile moved by lifting it arrives as a new tile while its old spot still counts for the removal grace.")]
+        [SerializeField, Range(0f, 2f)] private float refusalSoundDelay = 0.6f;
+        private readonly HashSet<string> _refusalSounded = new HashSet<string>();   // tile ids already refused (one sound each)
+        private readonly HashSet<string> _overlapSounded = new HashSet<string>();   // engine ids moved onto another building
 
         /// <summary>Current budget for this instance. Decremented when placing tiles.</summary>
         public int Budget { get; private set; }
@@ -232,6 +240,7 @@ namespace CityTwin.Core
             _parkedTilePositions.Remove(tileId);
             _parkedDuringTutorial.Remove(tileId);
             DropParkedPin(tileId);
+            _refusalSounded.Remove(tileId);
             bool existed = _oscToEngineTileId.ContainsKey(tileId);
             if (!existed)
                 return false;
@@ -254,6 +263,8 @@ namespace CityTwin.Core
             _oscToEngineTileId.Clear();
             _overBudgetTiles.Clear();
             _overBudgetPoses.Clear();
+            _refusalSounded.Clear();
+            _overlapSounded.Clear();
             _parkedTilePositions.Clear();
             _parkedDuringTutorial.Clear();
             foreach (var pin in _parkedPins.Values) if (pin != null) Destroy(pin.gameObject);
@@ -769,6 +780,8 @@ namespace CityTwin.Core
                 placementOverlapValidator?.UpsertTile(engineId, simPose.Position, radius, overlaps);
                 placementOverlapValidator?.SetTileVisualInvalid(engineId, overlaps);
                 UpdateMarkerConnectionState(engineId, overlaps);
+                if (!overlaps) _overlapSounded.Remove(engineId);
+                else if (_overlapSounded.Add(engineId)) GameAudio.Forbidden(); // slid onto another building
                 return;
             }
 
@@ -788,6 +801,7 @@ namespace CityTwin.Core
 
             if (initialOverlap)
             {
+                QueueRefusalSound(pose.TileId, false);
                 return;
             }
             if (price > 0 && Budget < price)
@@ -802,6 +816,7 @@ namespace CityTwin.Core
                 buildingSpawner?.SetMarkerConnectionState(overBudgetId, MarkerConnectionState.Inactive);
                 tutorialSequence?.ShowBudgetDepletedTip(); // robot explains; the tile just glows red
                 dashboard?.HighlightBudget(1f);            // and the budget readout blinks at the culprit
+                QueueRefusalSound(pose.TileId, true);
                 return;
             }
             if (price > 0) Budget -= price;
@@ -819,6 +834,8 @@ namespace CityTwin.Core
             if (buildingSpawner == null) Debug.LogWarning("[Coordinator:NewTile] buildingSpawner is null, no visual will be spawned.");
 
             buildingSpawner?.SpawnBuilding(pose, engineId);
+            if (!string.IsNullOrEmpty(pose.TileId)) _refusalSounded.Remove(pose.TileId); // a later refusal sounds again
+            GameAudio.PinDrop();
             float placedRadius = placementOverlapValidator != null
                 ? placementOverlapValidator.ResolveRadiusForTile(engineId, simPose.BuildingId)
                 : candidateRadius;
@@ -837,6 +854,22 @@ namespace CityTwin.Core
             // above can still run with a stale radius on the very first spawn. One more pass next
             // frame settles it — important during the tutorial, where follow-up updates are blocked.
             StartCoroutine(DeferredConnectionRefresh(engineId));
+        }
+
+        // One sound per refused tile, and only if it is still refused a moment later (see refusalSoundDelay).
+        private void QueueRefusalSound(string tileId, bool unavailable)
+        {
+            if (string.IsNullOrEmpty(tileId) || !isActiveAndEnabled || !_refusalSounded.Add(tileId)) return;
+            StartCoroutine(RefusalSoundAfterDelay(tileId, unavailable));
+        }
+
+        private System.Collections.IEnumerator RefusalSoundAfterDelay(string tileId, bool unavailable)
+        {
+            if (refusalSoundDelay > 0f) yield return new WaitForSecondsRealtime(refusalSoundDelay);
+            if (!_refusalSounded.Contains(tileId)) yield break; // lifted, or placed after all
+            if (_oscToEngineTileId.TryGetValue(tileId, out string id) && !_overBudgetTiles.Contains(id)) yield break; // placed
+            if (unavailable) GameAudio.Unavailable();
+            else GameAudio.Forbidden();
         }
 
         private System.Collections.IEnumerator DeferredConnectionRefresh(string engineId)
@@ -938,6 +971,7 @@ namespace CityTwin.Core
         private void OnTileRemoved(string oscTileId)
         {
             OnTileActivity?.Invoke();
+            _refusalSounded.Remove(oscTileId);
             _parkedTilePositions.Remove(oscTileId); // lifted off the table: no longer parked
             _parkedDuringTutorial.Remove(oscTileId);
             DropParkedPin(oscTileId);
@@ -953,6 +987,7 @@ namespace CityTwin.Core
                 }
 
                 string buildingId = simulationEngine.GetBuildingIdForTile(engineId);
+                _overlapSounded.Remove(engineId);
                 _oscToEngineTileId.Remove(oscTileId);
                 buildingSpawner?.RemoveBuilding(engineId);
                 simulationEngine.RemoveTile(engineId);
