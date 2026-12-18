@@ -11,6 +11,7 @@ namespace CityTwin.Audio
     /// (setup switch, restart).</item>
     /// <item>Pin drop: one of three chords in F (Chord1-3, which sit in the loop's key), picked at random but never the
     /// same twice in a row.</item>
+    /// <item>Tile moved: Chord4, quieter, once per move.</item>
     /// <item>Forbidden (negate): a tile put where it can't go, on another building or a city centre.</item>
     /// <item>Not available (Negate2): a tile the budget can't pay for.</item>
     /// </list>
@@ -38,6 +39,14 @@ namespace CityTwin.Audio
         [Tooltip("Tiles landing closer together than this (several players at once) play one chord, not a pile-up.")]
         [SerializeField, Range(0f, 0.5f)] private float dropMinGap = 0.08f;
 
+        [Header("Tile moved")]
+        [Tooltip("Played once when a placed tile is slid, or lifted and put down somewhere else.")]
+        [SerializeField] private string moveClip = "Audio/Chord4";
+        [Tooltip("Loudness compared with the pin drop.")]
+        [SerializeField, Range(0f, 1f)] private float moveVolume = 0.7f;
+        [Tooltip("Moves closer together than this (several players at once) play one chord.")]
+        [SerializeField, Range(0f, 2f)] private float moveMinGap = 0.25f;
+
         [Header("Refused")]
         [Tooltip("Forbidden: a tile put where it can't go (on another building or a city centre).")]
         [SerializeField] private string forbiddenClip = "Audio/negate";
@@ -55,7 +64,7 @@ namespace CityTwin.Audio
         private readonly List<AudioSource> _voices = new List<AudioSource>();
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         private int _lastChord = -1;
-        private float _lastDropAt = -10f, _lastForbiddenAt = -10f, _lastUnavailableAt = -10f;
+        private float _lastDropAt = -10f, _lastForbiddenAt = -10f, _lastUnavailableAt = -10f, _lastMoveAt = -10f;
         private float _fadeStart;
 
         public static bool SoundOn
@@ -67,6 +76,9 @@ namespace CityTwin.Audio
         /// <summary>A building landed on the table.</summary>
         public static void PinDrop() { if (Instance != null) Instance.PlayDrop(); }
 
+        /// <summary>A tile already on the table was moved. See <see cref="TileMoveWatch"/>.</summary>
+        public static void TileMoved() { if (Instance != null) Instance.PlayMove(); }
+
         /// <summary>A tile was put where it can't go.</summary>
         public static void Forbidden() { if (Instance != null) Instance.PlayRefused(Instance.forbiddenClip, ref Instance._lastForbiddenAt); }
 
@@ -76,6 +88,7 @@ namespace CityTwin.Audio
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void CreateOnStart()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             if (Instance != null || FindFirstObjectByType<GameAudio>() != null) return;
             new GameObject("Game Audio").AddComponent<GameAudio>();
         }
@@ -103,6 +116,7 @@ namespace CityTwin.Audio
             }
             // Load the one-shots now: a first drop shouldn't wait on disk.
             foreach (var c in dropChords) Load(c);
+            Load(moveClip);
             Load(forbiddenClip);
             Load(unavailableClip);
 
@@ -145,6 +159,15 @@ namespace CityTwin.Audio
             if (n > 1 && pick == _lastChord) pick = (pick + 1 + Random.Range(0, n - 1)) % n; // any other one
             _lastChord = pick;
             Play(Load(dropChords[pick]), dropVolume);
+        }
+
+        private void PlayMove()
+        {
+            if (!soundOn) return;
+            float now = Time.unscaledTime;
+            if (now - _lastMoveAt < moveMinGap) return;
+            _lastMoveAt = now;
+            Play(Load(moveClip), dropVolume * moveVolume);
         }
 
         private void PlayRefused(string clip, ref float lastAt)

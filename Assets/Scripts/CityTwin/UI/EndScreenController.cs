@@ -50,6 +50,16 @@ namespace CityTwin.UI
         [Tooltip("Seconds for one full breath (dim -> bright -> dim).")]
         [SerializeField] private float statusGlowPeriod = 4f;
 
+        [Header("Text To Read (under the clear-table message)")]
+        [Tooltip("Letter size relative to the clear-table message.")]
+        [SerializeField, Range(0.5f, 1.5f)] private float noteSize = 1.15f;
+        [Tooltip("Gap between the message and this text, in canvas units.")]
+        [SerializeField] private float noteGap = 44f;
+        [Tooltip("Reading pace: a sentence stays up for its length divided by this many letters a second.")]
+        [SerializeField] private float noteLettersPerSecond = 14f;
+        [Tooltip("Shortest time a sentence stays up, in seconds.")]
+        [SerializeField] private float noteMinSeconds = 5f;
+
         [Header("Completion Phase")]
         [Tooltip("Seconds the scorecard (score, cards, band text) stays up before it gives way to the big completion message. The restart status text is hidden until then.")]
         [SerializeField] private float scorecardSeconds = 12f;
@@ -83,6 +93,9 @@ namespace CityTwin.UI
         [SerializeField] private TextMeshProUGUI strategicBodyText;
 
         public bool IsVisible => endPanel != null && endPanel.activeSelf;
+
+        /// <summary>The score is gone and the clear-table message is up.</summary>
+        public bool IsMessageShowing => IsVisible && restartStatusText != null && restartStatusText.gameObject.activeInHierarchy;
 
         /// <summary>Activate the overlay and fill in the final title/body text. Clears any prior restart status.
         /// Starts in the scorecard phase; after <see cref="scorecardSeconds"/> the scorecard yields to the
@@ -497,12 +510,110 @@ namespace CityTwin.UI
             endBodyText.color = c;
         }
 
-        /// <summary>Update the restart status line (e.g. "Please remove all tiles" / "Restarting in 3...").
+        // ---- text to read under the clear-table message ----
+
+        private TextMeshProUGUI _noteText;
+        private Coroutine _noteCycle;
+        private string _noteKey = string.Empty; // what is showing, so repeating the same message keeps the page
+        private Vector2 _statusBasePosition;
+
+        /// <summary>Show a longer text under the status message, one sentence at a time, round and round.
+        /// It is a child of the message, so it appears, fades and leaves with it.</summary>
+        private void SetNote(string title, string body)
+        {
+            string key = string.IsNullOrEmpty(body) ? string.Empty : restartStatusText.text + title + body;
+            if (key == _noteKey) return;
+            _noteKey = key;
+            if (_noteCycle != null) { StopCoroutine(_noteCycle); _noteCycle = null; }
+            if (_noteText == null)
+            {
+                if (key.Length == 0) return;
+                _statusBasePosition = restartStatusText.rectTransform.anchoredPosition;
+                _noteText = new GameObject("Text To Read", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+                _noteText.gameObject.layer = restartStatusText.gameObject.layer;
+                _noteText.transform.SetParent(restartStatusText.transform, false);
+                _noteText.font = restartStatusText.font;
+                _noteText.color = restartStatusText.color;
+                _noteText.fontSize = restartStatusText.fontSize * noteSize;
+                _noteText.characterSpacing = restartStatusText.characterSpacing;
+                _noteText.lineSpacing = restartStatusText.lineSpacing;
+                _noteText.alignment = TextAlignmentOptions.Top;
+                _noteText.raycastTarget = false;
+            }
+            _noteText.gameObject.SetActive(key.Length > 0);
+            var status = restartStatusText.rectTransform;
+            status.anchoredPosition = _statusBasePosition;
+            if (key.Length == 0) return;
+
+            var pages = new List<string>();
+            foreach (var p in System.Text.RegularExpressions.Regex.Split(body, @"(?<=[.!?\u2026])\s+|\n\s*\n"))
+                if (p.Trim().Length > 0) pages.Add(p.Trim());
+            var letters = new List<int>();
+            float width = status.rect.width, tallest = 0f;
+            for (int i = 0; i < pages.Count; i++)
+            {
+                letters.Add(pages[i].Length);
+                pages[i] = $"<size=75%><b>{title}</b></size>\n{pages[i]}";
+                if (pages.Count > 1) pages[i] += "\n" + PageDots(i, pages.Count);
+                tallest = Mathf.Max(tallest, _noteText.GetPreferredValues(pages[i], width, 0f).y);
+            }
+            // Centre message and text together, with room for the longest sentence so nothing moves between pages.
+            float message = restartStatusText.GetPreferredValues(restartStatusText.text, width, 0f).y;
+            status.anchoredPosition = _statusBasePosition + new Vector2(0f, (noteGap + tallest) * 0.5f);
+            var note = _noteText.rectTransform;
+            note.anchorMin = note.anchorMax = new Vector2(0.5f, 0.5f);
+            note.pivot = new Vector2(0.5f, 1f);
+            note.sizeDelta = new Vector2(width, tallest);
+            note.anchoredPosition = new Vector2(0f, -message * 0.5f - noteGap);
+            _noteText.text = pages[0];
+            _noteText.alpha = 1f;
+            if (pages.Count > 1 && isActiveAndEnabled) _noteCycle = StartCoroutine(NoteRoutine(pages, letters));
+        }
+
+        private static string PageDots(int page, int count)
+        {
+            var dots = new System.Text.StringBuilder();
+            for (int i = 0; i < count; i++) dots.Append(i == page ? "<alpha=#FF>" : "<alpha=#50>").Append(i == 0 ? "\u2022" : " \u2022");
+            return dots.ToString();
+        }
+
+        private IEnumerator NoteRoutine(List<string> pages, List<int> letters)
+        {
+            for (int i = 0; ; i = (i + 1) % pages.Count)
+            {
+                _noteText.text = pages[i];
+                yield return FadeNote(1f);
+                float left = Mathf.Max(noteMinSeconds, letters[i] / Mathf.Max(1f, noteLettersPerSecond));
+                while (left > 0f)
+                {
+                    if (_noteText.isActiveAndEnabled) left -= Time.unscaledDeltaTime; // not while the score is still up
+                    yield return null;
+                }
+                yield return FadeNote(0f);
+            }
+        }
+
+        private IEnumerator FadeNote(float to)
+        {
+            float seconds = Mathf.Max(0.01f, bodyFadeSeconds);
+            while (!Mathf.Approximately(_noteText.alpha, to))
+            {
+                _noteText.alpha = Mathf.MoveTowards(_noteText.alpha, to, Time.unscaledDeltaTime / seconds);
+                yield return null;
+            }
+        }
+
+        /// <summary>Update the restart status line (e.g. "Please remove all tiles" / "Restarting in 3..."), with an
+        /// optional longer text to read under it.
         /// Pulses while non-empty; text changes mid-pulse do not restart the loop.</summary>
-        public void SetRestartStatus(string message)
+        public void SetRestartStatus(string message, string noteTitle = null, string noteBody = null)
         {
             if (restartStatusText == null) return;
+            // The restart flow writes this text. A LocalizedLabel on it would put its own string back each time the
+            // text appears, over a running countdown.
+            if (restartStatusText.TryGetComponent(out LocalizedLabel label)) Destroy(label);
             restartStatusText.text = message ?? string.Empty;
+            SetNote(noteTitle, noteBody);
             if (!string.IsNullOrEmpty(message))
             {
                 if (pulseRestartStatus) StartStatusPulse();
@@ -588,6 +699,8 @@ namespace CityTwin.UI
             StopStatusGlow();
             // Coroutines die with the component; just restore the faded alpha.
             _bodyCycle = null;
+            _noteCycle = null;
+            _noteKey = null; // set up again next time, with its pages running
             if (endBodyText != null && _bodyBaseAlpha >= 0f) SetBodyAlpha(_bodyBaseAlpha);
         }
 

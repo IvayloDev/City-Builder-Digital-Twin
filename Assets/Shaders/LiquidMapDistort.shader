@@ -25,6 +25,8 @@ Shader "CityTwin/UI/LiquidMapDistort"
         _SpecStrength ("Spec Strength", Float) = 0.5
         _SpecTint ("Spec Colour", Color) = (1,1,1,1)
         _LightDir ("Light Dir (xy)", Vector) = (0.5,0.6,0,0)
+        _Ring ("Travelling Ring (centre uv, radius, bend)", Vector) = (0.5,0.5,0,0)
+        _RingShape ("Ring Shape (height/width, half width)", Vector) = (1,0.06,0,0)
     }
 
     SubShader
@@ -91,6 +93,8 @@ Shader "CityTwin/UI/LiquidMapDistort"
             float  _SpecStrength;
             fixed4 _SpecTint;
             float4 _LightDir;
+            float4 _Ring;      // xy centre (uv), z radius, w how far it bends the map (both in map widths; 0 = no ring)
+            float4 _RingShape; // x rect height / width, y half width of the wave train (map widths)
 
             v2f vert (appdata_t v)
             {
@@ -116,8 +120,23 @@ Shader "CityTwin/UI/LiquidMapDistort"
                 float hU = tex2D(_HeightTex, uv + float2(0, ht.y)).r;
                 float2 grad = float2(hR - hL, hU - hD);
 
+                // one big ring travelling outwards (the start screen's idle ripple): a short train of waves
+                // that only bends the map, as transparent as the simulated water
+                float2 ringUv = 0;
+                if (_Ring.w > 0)
+                {
+                    float2 d = uv - _Ring.xy;
+                    d.y *= _RingShape.x;
+                    float dist = max(length(d), 1e-4);
+                    float2 dir = d / dist;
+                    float x = (dist - _Ring.z) / max(_RingShape.y, 1e-4);
+                    float slope = exp(-x * x) * sin(x * 5.0) * smoothstep(0.0, 0.02, dist);
+                    ringUv = dir * slope * _Ring.w;
+                    ringUv.y /= max(_RingShape.x, 1e-4);
+                }
+
                 // refract the sprite lookup along the slope
-                float2 duv = grad * _DisplaceStrength;
+                float2 duv = grad * _DisplaceStrength + ringUv;
                 half4 color = (tex2D(_MainTex, uv + duv) + _TextureSampleAdd) * IN.color;
 
                 // liquid specular glint from the slope

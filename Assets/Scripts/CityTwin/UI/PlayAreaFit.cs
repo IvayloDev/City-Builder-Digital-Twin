@@ -51,9 +51,23 @@ namespace CityTwin.UI
         {
             if (_notice != null || string.IsNullOrEmpty(noticeContains)) return _notice;
             foreach (var text in GetComponentsInChildren<TMP_Text>(true))
-                if (text.text != null && text.text.IndexOf(noticeContains, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                if (IsNotice(text))
                     return _notice = text.rectTransform;
             return null;
+        }
+
+        private bool IsNotice(TMP_Text text) =>
+            text.text != null && text.text.IndexOf(noticeContains, System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private bool _noticesHidden;
+
+        // The notice is for the single test game only. Round the ring every game has its own copy, so all of them go.
+        private void HideNotices()
+        {
+            if (_noticesHidden || string.IsNullOrEmpty(noticeContains)) return;
+            _noticesHidden = true;
+            foreach (var text in GetComponentsInChildren<TMP_Text>(true))
+                if (IsNotice(text)) text.gameObject.SetActive(false);
         }
 
         private void PlaceNotice()
@@ -119,9 +133,7 @@ namespace CityTwin.UI
             var ring = CityTwin.Calibration.TablePlayAreaLayout.RingRoot;
             if (Application.isPlaying && ring != null && ring.IsChildOf(transform))
             {
-                // The single-game "testing purposes" notice sits outside the play area; round the ring it's noise.
-                var notice = FindNotice();
-                if (notice != null && notice.gameObject.activeSelf) notice.gameObject.SetActive(false);
+                HideNotices();
                 Vector2 c = (Vector2)root.InverseTransformPoint(ring.TransformPoint(CityTwin.Calibration.TablePlayAreaLayout.RingCenterLocal)) - root.rect.center;
                 float r = root.InverseTransformVector(ring.TransformVector(new Vector3(CityTwin.Calibration.TablePlayAreaLayout.RingRadiusLocal, 0f, 0f))).magnitude;
                 if (r > 1f)
@@ -149,6 +161,7 @@ namespace CityTwin.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
             AddToCanvases();

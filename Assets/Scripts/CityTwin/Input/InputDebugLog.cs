@@ -34,6 +34,7 @@ namespace CityTwin.Input
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             if (FindFirstObjectByType<InputDebugLog>() != null) return;
             var go = new GameObject("InputDebugLog");
             DontDestroyOnLoad(go);

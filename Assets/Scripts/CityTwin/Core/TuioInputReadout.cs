@@ -15,6 +15,7 @@ namespace CityTwin.Core
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             var go = new GameObject("TuioInputReadout");
             go.AddComponent<TuioInputReadout>();
         }

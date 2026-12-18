@@ -20,6 +20,7 @@ namespace CityTwin.Core
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             if (FindFirstObjectByType<GameQuit>() != null) return;
             var go = new GameObject("GameQuit");
             DontDestroyOnLoad(go);
@@ -68,7 +69,8 @@ namespace CityTwin.Core
             thread.Start();
         }
 
-        private static void KillProcess()
+        /// <summary>End this process at once, saving nothing.</summary>
+        internal static void KillProcess()
         {
             try
             {

@@ -234,11 +234,11 @@ namespace CityTwin.Config
         public class TipsData
         {
             /// <summary>Seconds a score-band pro-tip popup stays on screen.</summary>
-            public float bandPopupSeconds = 8f;
+            public float bandPopupSeconds = 12f;
             /// <summary>Seconds between timed citizen reactions once the tutorial is over.</summary>
             public float reactionIntervalSeconds = 18f;
             /// <summary>Seconds a hub reaction bubble stays up.</summary>
-            public float bubbleSeconds = 4f;
+            public float bubbleSeconds = 8f;
             /// <summary>Minimum silence between any two tips (band, reaction or reminder).</summary>
             public float minTipGapSeconds = 18f;
             /// <summary>Seconds of total tip silence before the robot re-shows the current pro-tip.</summary>

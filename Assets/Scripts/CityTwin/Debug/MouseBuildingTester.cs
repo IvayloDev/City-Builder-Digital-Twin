@@ -129,6 +129,7 @@ public class MouseBuildingTester : MonoBehaviour
         }
         return next;
     }
+    private readonly CityTwin.Audio.TileMoveWatch _moves = new CityTwin.Audio.TileMoveWatch();
     private string _pickerFilter = "";
     private Texture2D _pickerRingTexture;
     private bool _advancedOpen;
@@ -538,6 +539,7 @@ public class MouseBuildingTester : MonoBehaviour
                 Vector2 tuioPos = buildingSpawner.LocalToTuioPosition(targetLocal);
                 var spawnerPose = new TilePose(tuioPos, 0f, _dragging.BuildingId, 0, null);
                 buildingSpawner.MoveBuilding(spawnerPose, _dragging.EngineId);
+                if (_moves.Moved(_dragging.EngineId, tuioPos, Time.unscaledTime)) CityTwin.Audio.GameAudio.TileMoved();
             }
             else
             {
@@ -629,6 +631,7 @@ public class MouseBuildingTester : MonoBehaviour
             }
 
             DrawTableSetupRow();
+            DrawPictureSection();
 
             _expertMode = GUILayout.Toggle(_expertMode,
                 _expertMode ? " Expert mode — showing everything" : " Expert mode — off (client basics only)",
@@ -1123,6 +1126,19 @@ public class MouseBuildingTester : MonoBehaviour
     /// Projector setup switch (1 screen, 2 screens, or 4 screens as one circle). Top level in both menu modes:
     /// it describes the hardware in the room, not game balance. Each setup keeps its own projector calibration.
     /// </summary>
+    /// <summary>Projected picture, all games together. Saves itself: it belongs to the projector, not to the game balance.</summary>
+    private void DrawPictureSection()
+    {
+        if (!DrawFoldout("Picture", "Adjusts the projected picture of every game, live. Saved on this PC by itself.", true)) return;
+        var p = PictureSettings.Current;
+        p.Brightness = DrawSliderRaw("Brightness", "Multiplies the whole picture. 1 = original.", p.Brightness, 0.5f, 2f, p.Brightness.ToString("F2"));
+        p.Gamma = DrawSliderRaw("Gamma", "Brightens (above 1) or darkens (below 1) the middle tones. Black and white stay.", p.Gamma, 0.5f, 2.5f, p.Gamma.ToString("F2"));
+        p.Lift = DrawSliderRaw("Lift", "Raises (above 0) or lowers the dark tones. The black around the games stays black.", p.Lift, -0.15f, 0.15f, p.Lift.ToString("F2"));
+        p.Contrast = DrawSliderRaw("Contrast", "Spreads (above 1) or flattens (below 1) light and dark. 1 = original.", p.Contrast, 0.5f, 2f, p.Contrast.ToString("F2"));
+        if (GUILayout.Button("Reset picture", GUILayout.Height(24f))) p = PictureSettings.Values.Neutral;
+        PictureSettings.Current = p;
+    }
+
     private void DrawTableSetupRow()
     {
         if (_projectionRig == null) _projectionRig = FindFirstObjectByType<ProjectionOutputRig>();
@@ -1132,7 +1148,7 @@ public class MouseBuildingTester : MonoBehaviour
         var titleStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 12 };
         titleStyle.normal.textColor = new Color(0.3f, 0.85f, 1f);
         GUILayout.Label("Table setup", titleStyle);
-        foreach (var setup in TableSetups.All)
+        foreach (var setup in TableSetups.Menu)
         {
             bool active = setup == _projectionRig.ActiveSetup;
             if (GUILayout.Toggle(active, (active ? "● " : "") + setup.DisplayName, GUI.skin.button, GUILayout.Height(26f)) && !active)

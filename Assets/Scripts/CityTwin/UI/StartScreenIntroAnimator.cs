@@ -6,7 +6,8 @@ namespace CityTwin.UI
 {
     /// <summary>
     /// Entrance animation for the start screen: children fade + pop in staggered whenever the
-    /// screen is (re)shown, and the main logo art gets a gentle idle float afterwards.
+    /// screen is (re)shown. Afterwards everything stands still and one big ripple keeps spreading over the map from
+    /// the logo, on a loop.
     /// Put on the Start Screen root; animates its direct children in sibling order.
     /// </summary>
     public class StartScreenIntroAnimator : MonoBehaviour
@@ -21,10 +22,20 @@ namespace CityTwin.UI
         [SerializeField] private float stagger = 0.1f;
         [SerializeField] private float fadeDuration = 0.4f;
         [SerializeField] private float popScaleFrom = 0.88f;
-        [Tooltip("Child that gets the slow idle float after entering (usually the logo art). Auto: first child.")]
-        [SerializeField] private RectTransform floatTarget;
-        [SerializeField] private float floatAmplitude = 8f;
-        [SerializeField] private float floatPeriod = 3.2f;
+
+        [Header("Idle ripple")]
+        [Tooltip("The ripple starts at the centre of this child (usually the logo art). Auto: first child.")]
+        [SerializeField] private RectTransform rippleOrigin;
+        [Tooltip("Seconds from one ripple to the next.")]
+        [SerializeField] private float ripplePeriod = 5f;
+        [Tooltip("Seconds a ripple takes to spread over the map. The rest of the period is calm.")]
+        [SerializeField] private float rippleTravelSeconds = 4f;
+        [Tooltip("How far the ripple spreads, in map widths.")]
+        [SerializeField] private float rippleReach = 0.36f;
+        [Tooltip("Half width of the group of waves, in map widths.")]
+        [SerializeField] private float rippleHalfWidth = 0.06f;
+        [Tooltip("How far the waves shift the map, in map widths. They only bend it, like the water around tiles.")]
+        [SerializeField] private float rippleBend = 0.013f;
 
         private readonly List<(RectTransform rt, CanvasGroup cg, Vector3 scale, Vector2 pos)> _items =
             new List<(RectTransform, CanvasGroup, Vector3, Vector2)>();
@@ -39,8 +50,8 @@ namespace CityTwin.UI
                 if (cg == null) cg = c.gameObject.AddComponent<CanvasGroup>();
                 _items.Add((rt, cg, rt.localScale, rt.anchoredPosition));
             }
-            if (floatTarget == null && _items.Count > 0)
-                floatTarget = _items[0].rt;
+            if (rippleOrigin == null && _items.Count > 0)
+                rippleOrigin = _items[0].rt;
         }
 
         private void OnEnable()
@@ -60,20 +71,30 @@ namespace CityTwin.UI
                 if (i > 0) delay += stagger;
             }
 
-            if (floatTarget != null)
-            {
-                Vector2 basePos = BasePosOf(floatTarget);
-                floatTarget.DOAnchorPosY(basePos.y + floatAmplitude, floatPeriod * 0.5f)
-                    .SetDelay(delay + 0.2f)
-                    .SetEase(Ease.InOutSine)
-                    .SetLoops(-1, LoopType.Yoyo)
-                    .SetUpdate(true)
-                    .SetTarget(floatTarget);
-            }
+            _rippleStart = Time.unscaledTime + delay + fadeDuration; // once everything has landed
+        }
+
+        private float _rippleStart;
+        private LiquidSurface _surface;
+
+        private void Update()
+        {
+            if (rippleOrigin == null) return;
+            if (_surface == null && (_surface = GetComponentInParent<LiquidSurface>(true)) == null) return;
+
+            float t = Time.unscaledTime - _rippleStart;
+            float progress = t < 0f ? 1f : t % Mathf.Max(ripplePeriod, rippleTravelSeconds) / Mathf.Max(0.1f, rippleTravelSeconds);
+            if (progress >= 1f) { _surface.ClearRing(); return; }
+
+            // Swells up at the logo, then dies away towards the edge of the map.
+            float strength = Mathf.SmoothStep(0f, 1f, progress / 0.12f) * Mathf.SmoothStep(1f, 0f, (progress - 0.4f) / 0.6f);
+            Vector3 centre = rippleOrigin.TransformPoint(rippleOrigin.rect.center);
+            _surface.SetRing(centre, rippleReach * progress, rippleHalfWidth, rippleBend * strength);
         }
 
         private void OnDisable()
         {
+            if (_surface != null) _surface.ClearRing();
             foreach (var (rt, cg, scale, pos) in _items)
             {
                 if (rt == null) continue;
@@ -83,13 +104,6 @@ namespace CityTwin.UI
                 rt.anchoredPosition = pos;
                 cg.alpha = 1f;
             }
-        }
-
-        private Vector2 BasePosOf(RectTransform rt)
-        {
-            foreach (var it in _items)
-                if (it.rt == rt) return it.pos;
-            return rt.anchoredPosition;
         }
     }
 }

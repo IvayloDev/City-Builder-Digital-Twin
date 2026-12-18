@@ -59,7 +59,14 @@ namespace CityTwin.Core
 
         private void ApplyRandomBackground()
         {
-            if (backgroundImage == null || backgrounds == null || backgrounds.Length == 0) return;
+            if (backgroundImage == null) return;
+            // A layout with its own map background always shows it.
+            if (ActivePreset != null && ActivePreset.Background != null)
+            {
+                backgroundImage.sprite = ActivePreset.Background;
+                return;
+            }
+            if (backgrounds == null || backgrounds.Length == 0) return;
             backgroundImage.sprite = backgrounds[Random.Range(0, backgrounds.Length)];
         }
     }

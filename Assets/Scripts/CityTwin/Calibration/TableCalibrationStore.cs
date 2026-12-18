@@ -30,6 +30,7 @@ namespace CityTwin.Calibration
         /// <summary>The store for a setup, using the standard player paths. One per setup per process; shared by output and input calibration.</summary>
         public static TableCalibrationStore For(TableSetup setup)
         {
+            setup = setup.CalibrationOwner;
             if (!Stores.TryGetValue(setup.Id, out var store))
             {
                 store = new TableCalibrationStore(setup, Application.persistentDataPath, Application.streamingAssetsPath);
@@ -38,7 +39,7 @@ namespace CityTwin.Calibration
             return store;
         }
 
-        public static string FileNameFor(TableSetup setup) => $"table_calibration.{setup.Id}.json";
+        public static string FileNameFor(TableSetup setup) => $"table_calibration.{setup.CalibrationOwner.Id}.json";
 
         public TableSetup Setup { get; }
         public string SitePath { get; }
@@ -52,7 +53,8 @@ namespace CityTwin.Calibration
 
         public TableCalibrationStore(TableSetup setup, string siteDirectory, string shippedDirectory)
         {
-            Setup = setup ?? throw new ArgumentNullException(nameof(setup));
+            if (setup == null) throw new ArgumentNullException(nameof(setup));
+            Setup = setup = setup.CalibrationOwner;
             SitePath = Path.Combine(siteDirectory, FileNameFor(setup));
             ShippedPath = Path.Combine(shippedDirectory, FileNameFor(setup));
             BackupDirectory = Path.Combine(siteDirectory, BackupFolderName, setup.Id);

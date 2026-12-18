@@ -24,7 +24,7 @@ namespace CityTwin.Core
         private static void Bootstrap()
         {
             Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.ScriptOnly); // player log: who logged a warning
-            if (Application.isEditor) return;
+            if (Application.isEditor || ProcessRole.IsVideoWindow) return;
             new GameObject("OutputMonitor").AddComponent<OutputMonitor>();
         }
 

@@ -198,7 +198,7 @@ namespace CityTwin.Calibration
             {
                 if (other == sensor || other.ListenPort != port) continue;
                 File.GetOrAddSensor(other.SensorIndex).inputPort = previous;
-                swapped = $"Play area {other.SensorIndex + 1}";
+                swapped = StaffText.F("Play area {0}", other.SensorIndex + 1);
             }
             File.GetOrAddSensor(sensor.SensorIndex).inputPort = port;
             IsDirty = true;
@@ -209,9 +209,11 @@ namespace CityTwin.Calibration
             _markers.Clear();
 
             int oldInput = SensorInputPorts.InputOf(previous);
-            _setStatus($"Input {input + 1} (Pi {SensorInputPorts.PiAddressOf(input)}) now feeds {SelectedArea?.Name}" +
-                       (swapped != null ? $"; {swapped} takes {(oldInput >= 0 ? $"input {oldInput + 1}" : $"port {previous}")}" : "") +
-                       (IsFitted ? ". Its camera fit was made with the old input: check it" : ""));
+            string message = StaffText.F("Input {0} (Pi {1}) now feeds {2}", input + 1, SensorInputPorts.PiAddressOf(input), SelectedArea?.Name);
+            if (swapped != null)
+                message += ". " + (oldInput >= 0 ? StaffText.F("{0} takes input {1}", swapped, oldInput + 1) : StaffText.F("{0} takes port {1}", swapped, previous));
+            if (IsFitted) message += ". " + StaffText.T("Its camera fit was made with the old input: check it");
+            _setStatus(message);
         }
 
         // ---------- red selected play area ----------
@@ -429,7 +431,7 @@ namespace CityTwin.Calibration
                 return;
             }
             SetRadius(peak * AutoRadiusFactor + AutoRadiusMarginCm);
-            _setStatus($"Radius set from measured jitter ({peak:0.00} cm)");
+            _setStatus(StaffText.F("Radius set from measured jitter ({0:0.00} cm)", peak));
         }
 
         private void EditFilter(Action<SensorFilterSettings> edit)
@@ -543,14 +545,14 @@ namespace CityTwin.Calibration
             _capturing = false;
             if (!session.HasFit)
             {
-                _setStatus($"Only {session.CapturedCount} points captured, 4 are needed: start the capture again");
+                _setStatus(StaffText.F("Only {0} points captured, 4 are needed: start the capture again", session.CapturedCount));
                 return;
             }
             double rmsCm = session.Report.RmsError * SensorInputFilter.TableWidthCm;
             if (rmsCm > RejectFitRmsCm)
             {
                 Debug.LogWarning($"[SensorCalibration] Fit rejected: average error {rmsCm:0.0} cm over {session.Report.PointCount} points (lens k1 {session.Report.K1:0.000}).");
-                _setStatus($"Fit rejected: average error {rmsCm:0.0} cm. Nothing was changed: start the capture again");
+                _setStatus(StaffText.F("Fit rejected: average error {0:0.0} cm. Nothing was changed: start the capture again", rmsCm));
                 return;
             }
             var saved = File.GetOrAddSensor(sensor.SensorIndex);
@@ -566,7 +568,7 @@ namespace CityTwin.Calibration
             double maxCm = session.Report.MaxError * SensorInputFilter.TableWidthCm;
             if (maxCm > PoorFitMaxCm)
             {
-                _setStatus($"Fit done but a point is {maxCm:0.0} cm off: check the tile positions and capture again");
+                _setStatus(StaffText.F("Fit done but a point is {0:0.0} cm off: check the tile positions and capture again", maxCm));
                 return;
             }
             _setStatus("Zone calibrated: saving and closing");
@@ -781,17 +783,17 @@ namespace CityTwin.Calibration
         /// <summary>One short line for the projected image, readable from the table.</summary>
         public string BannerText()
         {
-            if (Sensor == null) return "CAMERA: no game running";
-            if (!IsCapturing) return IsFitted ? "CAMERA: slide a tile, the pink ring should sit around it" : "CAMERA: not fitted";
-            if (_session.IsClearingTable) return "CAMERA: remove the tiles you just placed in this play area";
-            int shown = Mathf.Min(_session.CurrentIndex + 1, _session.Targets.Count);
+            if (Sensor == null) return StaffText.T("no game running");
+            if (!IsCapturing) return StaffText.T(IsFitted ? "slide a tile, the pink ring should sit around it" : "not fitted");
+            if (_session.IsClearingTable) return StaffText.T("remove the tiles you just placed in this play area");
+            int shown = Mathf.Min(_session.CurrentIndex + 1, _session.Targets.Count), all = _session.Targets.Count;
             if (_session.AwaitingNext)
                 return _session.AutoAdvanceIn >= 0f
-                    ? $"CAMERA: stored ({shown}/{_session.Targets.Count})  -  next in {Mathf.CeilToInt(_session.AutoAdvanceIn)} s"
-                    : $"CAMERA: stored ({shown}/{_session.Targets.Count})  -  press Next";
-            if (_session.WaitingForMove) return $"CAMERA: move the tile to the yellow cross ({shown}/{_session.Targets.Count})";
-            string hold = _session.HasMarker ? $"   hold still {_session.Progress * 100f:0}%" : "";
-            return $"CAMERA: put a tile on the yellow cross ({shown}/{_session.Targets.Count}){hold}";
+                    ? StaffText.F("stored ({0}/{1})  -  next in {2} s", shown, all, Mathf.CeilToInt(_session.AutoAdvanceIn))
+                    : StaffText.F("stored ({0}/{1})  -  press Next", shown, all);
+            if (_session.WaitingForMove) return StaffText.F("move the tile to the yellow cross ({0}/{1})", shown, all);
+            string hold = _session.HasMarker ? "   " + StaffText.F("hold still {0:0}%", _session.Progress * 100f) : "";
+            return StaffText.F("put a tile on the yellow cross ({0}/{1})", shown, all) + hold;
         }
 
         public string TileListText()

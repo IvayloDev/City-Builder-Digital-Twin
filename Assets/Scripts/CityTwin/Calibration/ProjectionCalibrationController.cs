@@ -75,7 +75,8 @@ namespace CityTwin.Calibration
         private bool _dragging;
         private EventSystem _eventSystem;
         private CalibrationMenu _menu;
-        private bool _setupPage;
+        private bool _setupPage; // a staff page (setup or help) is open: the table keeps showing the game
+        private bool _helpPage;
         private int _setupCursor;
         private SensorCalibrationTab _sensorTab;
         private bool _cameraTab;
@@ -89,8 +90,16 @@ namespace CityTwin.Calibration
         public bool HasUnsavedChanges => _active && (_editor.IsDirty || _sensorTab.IsDirty);
 
         internal bool CameraTabOpen => _cameraTab;
-        internal bool SetupTabOpen => _setupPage;
+        internal bool SetupTabOpen => _setupPage && !_helpPage;
+        internal bool HelpTabOpen => _setupPage && _helpPage;
+        /// <summary>Setup or help: pages about the installation, with nothing to line up on the table.</summary>
+        internal bool StaffPageOpen => _setupPage;
+        internal TableSetup SetupCursor => TableSetups.Menu[Mathf.Clamp(_setupCursor, 0, TableSetups.Menu.Count - 1)];
         internal string Status => _status != null && Time.unscaledTime < _statusUntil ? _status : null;
+
+        /// <summary>Video out: the second screen gets only the games, or the lines and targets while calibrating. Names,
+        /// guides and messages stay on the staff screen, in the menu.</summary>
+        internal bool TextOnStaffScreenOnly => _rig.ActiveSetup == TableSetups.VideoOut;
 
         internal bool TextVisible
         {
@@ -147,7 +156,12 @@ namespace CityTwin.Calibration
 
         private void OnGUI()
         {
-            if (!_active) return;
+            if (!_active)
+            {
+                // Video out: the projected picture is on the other monitor, so the controls can stay open on this one.
+                if (_rig.isActiveAndEnabled && _rig.ActiveSetup == TableSetups.VideoOut) _menu.DrawSidePanel();
+                return;
+            }
             if (_hudVisible) _menu.Draw();
             else _menu.DrawHidden();
         }
@@ -175,7 +189,7 @@ namespace CityTwin.Calibration
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            if (_active) _menu.RunPending();
+            _menu.RunPending();
             if (kb.ctrlKey.isPressed && kb.shiftKey.isPressed && kb.cKey.wasPressedThisFrame)
             {
                 if (!_active) Open();
@@ -186,8 +200,8 @@ namespace CityTwin.Calibration
 
             HandleKeyboard(kb);
             if (!_active) return; // Enter / Esc may have closed calibration
-            _sensorTab.TintSelectedArea(true);
-            if (_cameraTab) _sensorTab.Tick();
+            _sensorTab.TintSelectedArea(!_setupPage);
+            if (_cameraTab && !_setupPage) _sensorTab.Tick();
             if (_cameraTab && _sensorTab.IsCapturing) HandleTargetClick();
             if (!_setupPage && !_cameraTab) HandleMouse();
             DrawOverlays();
@@ -220,7 +234,6 @@ namespace CityTwin.Calibration
             if (_reenableRoutine != null) { StopCoroutine(_reenableRoutine); _reenableRoutine = null; }
             _eventSystem = EventSystem.current;
             if (_eventSystem != null) _eventSystem.enabled = false;
-            SetStatus($"Calibration open ({_rig.Store.CurrentSource} calibration loaded)");
         }
 
         /// <summary>Leave calibration mode. Unsaved edits stay live until the next reload; use Esc to discard.</summary>
@@ -232,7 +245,7 @@ namespace CityTwin.Calibration
             _active = false;
             AnyOpen = false;
             _dragging = false;
-            _setupPage = false;
+            _setupPage = _helpPage = false;
             if (_editor != null) _editor.GeometryChanged -= OnGeometryChanged;
             DestroyOverlays();
             _rig.Pattern = TestPattern.Off;
@@ -292,7 +305,7 @@ namespace CityTwin.Calibration
             // During a camera capture N and Enter mean Next target (handled by the camera tab), not switch tab / save.
             bool capturing = _cameraTab && _sensorTab.IsCapturing;
             if (kb.nKey.wasPressedThisFrame && !capturing) SwitchTab();
-            if (kb.oKey.wasPressedThisFrame) { OpenSetupPage(); return; }
+            if (kb.oKey.wasPressedThisFrame) { ShowSetupTab(); return; }
             if (kb.escapeKey.wasPressedThisFrame) { DiscardAndClose(); return; }
             if ((kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) && !capturing)
             {
@@ -447,10 +460,16 @@ namespace CityTwin.Calibration
             return true;
         }
 
-        internal void ToggleSetupTab()
+        internal void ShowSetupTab()
         {
-            if (_setupPage) _setupPage = false;
-            else OpenSetupPage();
+            _helpPage = false;
+            OpenSetupPage();
+        }
+
+        internal void ShowHelpTab()
+        {
+            OpenSetupPage();
+            _helpPage = true;
         }
 
         /// <summary>Move the selected point while a menu button is held, at the same rate as a held arrow key.</summary>
@@ -487,7 +506,7 @@ namespace CityTwin.Calibration
 
         internal void ChooseSetup(TableSetup chosen)
         {
-            if (chosen == _rig.ActiveSetup) { _setupPage = false; return; }
+            if (chosen == _rig.ActiveSetup) return;
             if (HasUnsavedChanges)
             {
                 SetStatus("Unsaved changes: save or discard them before switching");
@@ -504,24 +523,21 @@ namespace CityTwin.Calibration
             _setupPage = true;
             _dragging = false;
             _setupCursor = 0;
-            for (int i = 0; i < TableSetups.All.Count; i++)
-                if (TableSetups.All[i] == _rig.ActiveSetup) _setupCursor = i;
+            for (int i = 0; i < TableSetups.Menu.Count; i++)
+                if (TableSetups.Menu[i] == _rig.ActiveSetup) _setupCursor = i;
         }
 
         private void HandleSetupPage(Keyboard kb)
         {
-            int count = TableSetups.All.Count;
-            if (kb.oKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame) { _setupPage = false; return; }
+            if (_menu.Typing) return; // letters go into the text field
+            int count = TableSetups.Menu.Count;
+            if (kb.oKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame) { _setupPage = _helpPage = false; return; }
+            if (_helpPage) return;
             if (kb.upArrowKey.wasPressedThisFrame) _setupCursor = (_setupCursor + count - 1) % count;
             if (kb.downArrowKey.wasPressedThisFrame) _setupCursor = (_setupCursor + 1) % count;
             if (!kb.enterKey.wasPressedThisFrame && !kb.numpadEnterKey.wasPressedThisFrame) return;
 
-            ChooseSetup(TableSetups.All[_setupCursor]);
-        }
-
-        private string BuildSetupPage()
-        {
-            return $"TABLE SETUP: {TableSetups.All[_setupCursor].DisplayName}   Up/Down choose   Enter switch   O back";
+            ChooseSetup(SetupCursor);
         }
 
         private static void AccumulateArrow(UnityEngine.InputSystem.Controls.KeyControl key, Vector2 d, ref Vector2 dir, ref bool pressed, ref bool held)
@@ -553,7 +569,7 @@ namespace CityTwin.Calibration
                 _editor.MarkSaved();
                 _sensorTab.MarkSaved();
                 RememberGeometry();
-                SetStatus(toCheck.Length > 0 ? $"Saved. The picture moved, so check the camera on {toCheck}" : "Saved (previous calibration kept as a backup)");
+                SetStatus(toCheck.Length > 0 ? StaffText.F("Saved. The picture moved, so check the camera on {0}", toCheck) : "Saved (previous calibration kept as a backup)");
                 return true;
             }
             SetStatus("SAVE FAILED - see log");
@@ -581,7 +597,7 @@ namespace CityTwin.Calibration
             var backups = _rig.Store.ListBackups();
             if (backups.Count == 0) { SetStatus("No previous calibration saved yet"); return; }
             if (_rig.RestoreBackup(backups[0], out string error)) SetStatus("Previous calibration restored");
-            else SetStatus("Restore failed: " + error);
+            else SetStatus(StaffText.F("Restore failed: {0}", error));
         }
 
         // ---------- mouse ----------
@@ -694,6 +710,12 @@ namespace CityTwin.Calibration
 
         private void DrawOverlays()
         {
+            if (_setupPage)
+            {
+                if (_rig.Pattern != TestPattern.Off) _rig.Pattern = TestPattern.Off;
+                foreach (var overlay in _overlays) overlay.Hide();
+                return;
+            }
             // Camera tab: black out the game; only the selected play area's outline (its real shape, from the same
             // mask as the projector grid), the targets and the tiles the camera sees are projected.
             var pattern = _cameraTab && !_setupPage ? TestPattern.MaskOutline : _pattern;
@@ -701,7 +723,7 @@ namespace CityTwin.Calibration
             if (pattern == TestPattern.MaskedGrid) UpdateGameMasks(null);
             else if (pattern == TestPattern.MaskOutline) UpdateGameMasks(SelectedGameRoot());
             bool arcs = BuildArcs();
-            string hud = _hudVisible ? BuildHud(arcs) : null;
+            string hud = _hudVisible && !TextOnStaffScreenOnly ? BuildHud(arcs) : null;
             if (_cameraTab) { DrawCameraTabOverlays(hud); return; }
             for (int i = 0; i < _overlays.Count && i < _rig.Outputs.Count; i++)
             {
@@ -771,7 +793,7 @@ namespace CityTwin.Calibration
         private bool BuildArcs()
         {
             _arcsThisFrame = false;
-            if (!_hudVisible || _setupPage || _sensorTab.Areas.Count < 2 || _sensorTab.SelectedArea == null) return false;
+            if (!_hudVisible || TextOnStaffScreenOnly || _setupPage || _sensorTab.Areas.Count < 2 || _sensorTab.SelectedArea == null) return false;
             string title = _sensorTab.SelectedArea.Name.ToUpperInvariant();
             string guide = null;
             _statusOnArc = false;
@@ -785,9 +807,7 @@ namespace CityTwin.Calibration
                 }
                 else
                 {
-                    guide = _sensorTab.BannerText();
-                    if (guide.StartsWith("CAMERA: ")) guide = guide.Substring("CAMERA: ".Length);
-                    guide = guide.ToUpperInvariant();
+                    guide = _sensorTab.BannerText().ToUpperInvariant();
                 }
             }
             _arcsThisFrame = _sensorTab.TryBuildAreaArcs(title, guide, out _arcProjector, _arcScratch);
@@ -806,12 +826,11 @@ namespace CityTwin.Calibration
 
         private string BuildHud()
         {
-            if (_setupPage) return BuildSetupPage();
             var sb = new StringBuilder(128);
             if (_sensorTab.Areas.Count > 1) sb.Append(_sensorTab.SelectedArea.Name.ToUpperInvariant()).Append("   ");
             if (_cameraTab)
             {
-                sb.Append(_sensorTab.BannerText().ToUpperInvariant());
+                sb.Append((StaffText.T("CAMERA") + ": " + _sensorTab.BannerText()).ToUpperInvariant());
             }
             if (Status != null)
             {
@@ -842,16 +861,19 @@ namespace CityTwin.Calibration
                     if (image.name == GameMaskImageName) _maskImages.Add(image);
             }
 
-            Texture texture = null;
+            Sprite shape = null;
             int count = 0;
             foreach (var image in _maskImages)
             {
                 if (count >= ProjectorOutput.MaxGameMasks) break;
                 if (image == null || !image.isActiveAndEnabled || image.sprite == null) continue;
                 if (only != null && image.GetComponentInParent<CityTwin.Core.GameInstanceRoot>() != only) continue;
-                var sprite = image.sprite;
-                if (texture == null) texture = sprite.texture;
-                else if (sprite.texture != texture) continue; // one mask texture per pass
+                // One mask texture per pass. Every level has its own map, but all maps are cut to the same outline, so the
+                // first one serves for all games.
+                if (shape == null) shape = image.sprite;
+                else if (image.sprite.rect.size != shape.rect.size) continue;
+                var sprite = shape;
+                var texture = shape.texture;
 
                 image.rectTransform.GetWorldCorners(_cornerScratch); // bottom-left, top-left, top-right, bottom-right
                 if (!_rig.TryWorldToTableUv(_cornerScratch[0], out Vector2 p0)
@@ -888,7 +910,7 @@ namespace CityTwin.Calibration
             }
 
             foreach (var output in _rig.Outputs)
-                if (output != null) output.SetGameMasks(texture, count, _maskA, _maskB, _maskRect);
+                if (output != null) output.SetGameMasks(shape != null ? shape.texture : null, count, _maskA, _maskB, _maskRect);
         }
 
         private Vector2 CurrentOutputPixelSize()
@@ -899,7 +921,7 @@ namespace CityTwin.Calibration
 
         internal void SetStatus(string message)
         {
-            _status = message;
+            _status = StaffText.T(message);
             _statusUntil = Time.unscaledTime + StatusSeconds;
         }
     }

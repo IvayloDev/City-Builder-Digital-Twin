@@ -31,7 +31,7 @@ namespace CityTwin.Calibration
         /// Extra turn of the whole ring for a setup. The circle's four screens are quadrants and its tables (and
         /// cameras) sit on the diagonals, so its games turn 45° to sit one per quadrant instead of across the seams.
         /// </summary>
-        public static float LayoutTurn(TableSetup setup) => setup == TableSetups.Circle ? 45f : 0f;
+        public static float LayoutTurn(TableSetup setup) => TableSetups.IsCircle(setup) ? 45f : 0f;
 
         /// <summary>Root pivot that puts this wedge's circle centre on <paramref name="tableCenter"/>.</summary>
         public static Vector2 PivotFor(int instanceId, Vector2 circleCenterInRoot, Vector2 tableCenter, float turn = 0f)
@@ -99,7 +99,7 @@ namespace CityTwin.Calibration
                 RingCenterLocal = tableInRoot;
                 RingRadiusLocal = Vector2.Distance(outerEdge, tableInRoot);
             }
-            string split = setup == TableSetups.Circle
+            string split = TableSetups.IsCircle(setup)
                 ? "Four screens, one quadrant each, together one circle."
                 : "Bottom+right share one projector, top+left the other.";
             Debug.Log($"[TablePlayAreaLayout] {placed} play areas around the table (circle centre {circleCenter}, radius {radius:F0}). {split}");

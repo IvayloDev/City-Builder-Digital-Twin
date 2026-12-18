@@ -32,6 +32,7 @@ namespace CityTwin.Calibration
         private static readonly int SeamId = Shader.PropertyToID("_Seam");
         private static readonly int CircleMaskId = Shader.PropertyToID("_CircleMask");
         private static readonly int PatternModeId = Shader.PropertyToID("_PatternMode");
+        private static readonly int PictureId = Shader.PropertyToID("_Picture");
         private static readonly int TintId = Shader.PropertyToID("_Tint");
         private static readonly int GameMaskTexId = Shader.PropertyToID("_GameMaskTex");
         private static readonly int GameMaskCountId = Shader.PropertyToID("_GameMaskCount");
@@ -208,6 +209,8 @@ namespace CityTwin.Calibration
             _material.SetVector(CircleMaskId, new Vector4(0.5f, 0.5f, c.circleMaskRadius, Mathf.Max(0f, c.circleMaskFeather)));
             _material.SetFloat(PatternModeId, (float)Pattern);
             _material.SetColor(TintId, Tint);
+            _material.SetVector(PictureId, PictureSettings.Current.ForShader);
+            PictureSettings.SaveWhenDue();
             _material.SetFloat(GameMaskCountId, _gameMaskCount);
             if (_gameMaskTexture != null) _material.SetTexture(GameMaskTexId, _gameMaskTexture);
             _material.SetVectorArray(GameMaskAId, _gameMaskA);
@@ -217,6 +220,7 @@ namespace CityTwin.Calibration
 
         private void OnDestroy()
         {
+            PictureSettings.SaveWhenDue(true);
             if (_mesh != null) Destroy(_mesh);
             if (_material != null) Destroy(_material);
         }

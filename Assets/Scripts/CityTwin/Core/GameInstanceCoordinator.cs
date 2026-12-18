@@ -62,6 +62,7 @@ namespace CityTwin.Core
                  "was put down: a tile moved by lifting it arrives as a new tile while its old spot still counts for the removal grace.")]
         [SerializeField, Range(0f, 2f)] private float refusalSoundDelay = 0.6f;
         private readonly HashSet<string> _refusalSounded = new HashSet<string>();   // tile ids already refused (one sound each)
+        private readonly TileMoveWatch _moves = new TileMoveWatch();
         private readonly HashSet<string> _overlapSounded = new HashSet<string>();   // engine ids moved onto another building
 
         /// <summary>Current budget for this instance. Decremented when placing tiles.</summary>
@@ -265,6 +266,7 @@ namespace CityTwin.Core
             _overBudgetPoses.Clear();
             _refusalSounded.Clear();
             _overlapSounded.Clear();
+            _moves.Clear();
             _parkedTilePositions.Clear();
             _parkedDuringTutorial.Clear();
             foreach (var pin in _parkedPins.Values) if (pin != null) Destroy(pin.gameObject);
@@ -467,10 +469,12 @@ namespace CityTwin.Core
             hubRegistry.FetchHubs();
 
             var hubs = new List<(Vector2 position, float population)>();
+            var hubIds = new List<string>();
             if (hubRegistry.IsValid && hubRegistry.Hubs.Count > 0)
             {
                 foreach (var h in hubRegistry.Hubs)
                 {
+                    hubIds.Add(h.HubId);
                     Vector2 hubPos = buildingSpawner != null
                         ? buildingSpawner.WorldToContentLocal(h.transform.position)
                         : h.Position2D;
@@ -481,7 +485,7 @@ namespace CityTwin.Core
             simulationEngine.SetScoringHubs(hubs);
 
             if (hubs.Count >= 2)
-                RebuildTransitGraphFromHubs(hubs);
+                RebuildTransitGraphFromHubs(hubs, hubIds.Count == hubs.Count ? hubIds : null);
         }
 
         /// <summary>
@@ -489,13 +493,42 @@ namespace CityTwin.Core
         /// Each hub connects to its k nearest neighbors (k=3), matching the HTML editor logic.
         /// Edges are undirected and deduplicated.
         /// </summary>
-        private void RebuildTransitGraphFromHubs(List<(Vector2 position, float population)> hubs)
+        private void RebuildTransitGraphFromHubs(List<(Vector2 position, float population)> hubs, List<string> hubIds = null)
         {
             if (simulationEngine == null || hubs.Count < 2) return;
 
             var graph = new TransitGraph();
             for (int i = 0; i < hubs.Count; i++)
                 graph.AddNode(hubs[i].position, hubs[i].population);
+
+            // A layout that lists its own roads uses exactly those.
+            var preset = hubLayoutManager != null ? hubLayoutManager.ActivePreset : null;
+            if (preset != null && preset.HasExplicitLinks && hubIds != null)
+            {
+                int added = 0;
+                foreach (var link in preset.HubLinks)
+                {
+                    if (!HubLayoutPreset.TryParseLink(link, out string idA, out string idB)) continue;
+                    int a = hubIds.IndexOf(idA), b = hubIds.IndexOf(idB);
+                    if (a < 0 || b < 0)
+                    {
+                        Debug.LogWarning($"[GameInstanceCoordinator] {preset.name}: hub link '{link}' names a hub that is not in the layout.");
+                        continue;
+                    }
+                    float d = Vector2.Distance(hubs[a].position, hubs[b].position);
+                    graph.AddEdge(a, b, d);
+                    graph.AddEdge(b, a, d);
+                    added++;
+                }
+                if (added > 0)
+                {
+                    simulationEngine.SetTransitGraph(graph);
+                    return;
+                }
+                graph = new TransitGraph();
+                for (int i = 0; i < hubs.Count; i++)
+                    graph.AddNode(hubs[i].position, hubs[i].population);
+            }
 
             const int k = 3;
             var edgeSet = new HashSet<long>();
@@ -780,6 +813,9 @@ namespace CityTwin.Core
                 placementOverlapValidator?.UpsertTile(engineId, simPose.Position, radius, overlaps);
                 placementOverlapValidator?.SetTileVisualInvalid(engineId, overlaps);
                 UpdateMarkerConnectionState(engineId, overlaps);
+                // Not while the table is being cleared: lifting a tile often drags it a little.
+                if (_moves.Moved(engineId, pose.Position, Time.unscaledTime) && !overlaps && (endScreen == null || !endScreen.IsVisible))
+                    GameAudio.TileMoved();
                 if (!overlaps) _overlapSounded.Remove(engineId);
                 else if (_overlapSounded.Add(engineId)) GameAudio.Forbidden(); // slid onto another building
                 return;
@@ -836,6 +872,7 @@ namespace CityTwin.Core
             buildingSpawner?.SpawnBuilding(pose, engineId);
             if (!string.IsNullOrEmpty(pose.TileId)) _refusalSounded.Remove(pose.TileId); // a later refusal sounds again
             GameAudio.PinDrop();
+            _moves.Placed(engineId, pose.Position);
             float placedRadius = placementOverlapValidator != null
                 ? placementOverlapValidator.ResolveRadiusForTile(engineId, simPose.BuildingId)
                 : candidateRadius;

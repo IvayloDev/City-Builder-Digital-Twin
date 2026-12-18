@@ -1,10 +1,13 @@
+using System;
 using UnityEngine;
 using CityTwin.Core;
+using static CityTwin.Calibration.StaffText;
 
 namespace CityTwin.Calibration
 {
     /// <summary>
-    /// Staff buttons in the empty middle of the ring of games: CONFIG (game config menu), PROJECTOR, SENSORS and QUIT.
+    /// Staff buttons in the empty middle of the ring of games: GAME CONFIG (game balance menu), PROJECTOR, SENSORS, SETUP,
+    /// HELP and QUIT.
     /// Drawn with IMGUI on the main window only, so they never reach the projectors, NDI or Spout (those carry the
     /// table render textures). Shown on multi-game tables, while no calibration menu is open.
     /// </summary>
@@ -23,6 +26,7 @@ namespace CityTwin.Calibration
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             if (FindFirstObjectByType<CentreControls>() != null) return;
             var go = new GameObject("CentreControls");
             DontDestroyOnLoad(go);
@@ -50,8 +54,8 @@ namespace CityTwin.Calibration
                 _rig = FindFirstObjectByType<ProjectionOutputRig>();
                 _calibration = FindFirstObjectByType<ProjectionCalibrationController>();
             }
-            // Every setup. Several games: in the black middle of the ring. One game: a column beside the game field,
-            // mirroring its RESTART button (same look and size) on the other side.
+            // Every setup. Several games: in the black middle of the ring. One game: a column in the black left of the
+            // game field, with the look and size of its RESTART button.
             if (ProjectionCalibrationController.AnyOpen) return;
             bool ring = _rig != null && _rig.isActiveAndEnabled && MultiGame;
             EnsureStyles();
@@ -60,8 +64,8 @@ namespace CityTwin.Calibration
             GUI.depth = -900;
             var config = ConfigMenu();
             bool armed = Time.unscaledTime < _quitArmedUntil;
-            string configLabel = config != null && config.PickerOpen ? "CLOSE CONFIG" : "CONFIG";
-            string quitLabel = armed ? "SURE? QUIT" : "QUIT";
+            string configLabel = config != null && config.PickerOpen ? T("CLOSE CONFIG") : T("GAME CONFIG");
+            string quitLabel = T(armed ? "SURE? QUIT" : "QUIT");
 
             float x, y, rowWidth;
             if (!ring && TryBesideGame(out Rect slot))
@@ -76,13 +80,14 @@ namespace CityTwin.Calibration
                 y = slot.y - FpsBlock(font) - gap;
                 DrawFps(x, y, rowWidth, font);
                 y += FpsBlock(font) + gap;
-                if (GUI.Button(new Rect(x, y, slot.width, slot.height), configLabel, _button) && config != null) config.TogglePicker();
+                if (CalibrationMenu.FitButton(new Rect(x, y, slot.width, slot.height), configLabel, _button) && config != null) config.TogglePicker();
                 y += slot.height + gap;
-                if (GUI.Button(new Rect(x, y, slot.width, slot.height), "PROJECTOR", _button)) OpenCalibration(false);
-                y += slot.height + gap;
-                if (GUI.Button(new Rect(x, y, slot.width, slot.height), "SENSORS", _button)) OpenCalibration(true);
-                y += slot.height + gap;
-                if (GUI.Button(new Rect(x, y, slot.width, slot.height), quitLabel, _danger)) Quit(armed);
+                foreach (var (name, open) in Pages)
+                {
+                    if (CalibrationMenu.FitButton(new Rect(x, y, slot.width, slot.height), T(name), _button)) OpenMenu(open);
+                    y += slot.height + gap;
+                }
+                if (CalibrationMenu.FitButton(new Rect(x, y, slot.width, slot.height), quitLabel, _danger)) Quit(armed);
                 y += slot.height + gap;
             }
             else
@@ -93,15 +98,17 @@ namespace CityTwin.Calibration
                 float w = Screen.width / scale, h = Screen.height / scale;
                 rowWidth = ButtonWidth * 2f + Gap;
                 x = ring ? (w - rowWidth) * 0.5f : 16f;
-                y = ring ? h * 0.5f - 30f : 16f;
+                y = ring ? h * 0.5f - 48f : 16f;
                 DrawFps(x, y, rowWidth, 13);
                 y += 40f;
-                if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), configLabel, _button) && config != null) config.TogglePicker();
-                if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), "PROJECTOR", _button)) OpenCalibration(false);
-                y += ButtonHeight + Gap;
-                if (GUI.Button(new Rect(x, y, ButtonWidth, ButtonHeight), "SENSORS", _button)) OpenCalibration(true);
-                if (GUI.Button(new Rect(x + ButtonWidth + Gap, y, ButtonWidth, ButtonHeight), quitLabel, _danger)) Quit(armed);
-                y += ButtonHeight + Gap;
+                if (CalibrationMenu.FitButton(new Rect(x, y, ButtonWidth, ButtonHeight), configLabel, _button) && config != null) config.TogglePicker();
+                int at = 1; // two columns, CONFIG took the first cell and QUIT gets the last
+                foreach (var (name, open) in Pages)
+                {
+                    if (CalibrationMenu.FitButton(Cell(x, y, at++), T(name), _button)) OpenMenu(open);
+                }
+                if (CalibrationMenu.FitButton(Cell(x, y, at), quitLabel, _danger)) Quit(armed);
+                y += (ButtonHeight + Gap) * 3f;
             }
 
             // One line per sensor: a dot (green tracking, amber needs attention, red off) and the tiles it sees.
@@ -109,12 +116,13 @@ namespace CityTwin.Calibration
             var pis = PiControl.Instance;
             pis.Tick();
             pis.StampResults();
-            float cell = rowWidth / pis.Pis.Length;
+            int perRow = ring ? pis.Pis.Length : 2; // the column beside one game is too narrow for all four
+            float cell = rowWidth / perRow;
             for (int i = 0; i < pis.Pis.Length; i++)
             {
                 var pi = pis.Pis[i];
                 CalibrationMenu.PiStatus(pi, out _, out Color color);
-                var r = new Rect(x + cell * i, y, cell - 2f, 20f);
+                var r = new Rect(x + cell * (i % perRow), y + 22f * (i / perRow), cell - 2f, 20f);
                 var dot = new Rect(r.x + 4f, r.y + 6f, 8f, 8f);
                 var old = GUI.color;
                 GUI.color = color;
@@ -122,7 +130,7 @@ namespace CityTwin.Calibration
                 GUI.color = old;
                 string tiles = pi.Tiles < 0 ? "-" : pi.Tiles.ToString();
                 if (GUI.Button(new Rect(r.x + 14f, r.y, r.width - 14f, r.height), $"S{i + 1}  {tiles}", _status))
-                    OpenCalibration(true);
+                    OpenMenu(c => c.ShowCameraTab());
             }
             GUI.matrix = previous;
         }
@@ -146,6 +154,8 @@ namespace CityTwin.Calibration
 
         // ---------- placement beside the single game ----------
 
+        private const float MapSideMargin = 190f / 2818f; // transparent border left of the fan in the map art
+
         private RectTransform _restart;
         private RectTransform _gameArt;
         private float _nextRestartLookup;
@@ -153,8 +163,8 @@ namespace CityTwin.Calibration
         private RectOffset _restartBorder;
 
         /// <summary>
-        /// Where the staff column goes with one game: the RESTART button's size, mirrored to the other side of the game
-        /// art (RESTART and CALIBRATION sit on the right, so the column sits on the left), top-aligned with it.
+        /// Where the staff column goes with one game: the RESTART button's size and height, on the other side of the
+        /// game, wholly outside the visible map (the map widens downwards, so mirroring RESTART put the lower buttons on it).
         /// Window pixels, y down. False when there is no visible RESTART button to follow.
         /// </summary>
         private bool TryBesideGame(out Rect slot)
@@ -177,10 +187,10 @@ namespace CityTwin.Calibration
                 }
             }
             if (_restart == null || !TryWindowRect(_restart, out Rect button)) return false;
-            float centre = Screen.width * 0.5f;
-            if (_gameArt != null && TryWindowRect(_gameArt, out Rect art)) centre = art.center.x;
-            float mirroredRight = 2f * centre - button.xMin;
-            slot = new Rect(mirroredRight - button.width, button.yMin, button.width, button.height);
+            float right = Screen.width - button.xMin;
+            if (_gameArt != null && TryWindowRect(_gameArt, out Rect art)) right = art.xMin + art.width * MapSideMargin - button.height * 0.4f;
+            float width = Mathf.Min(button.width, right - 4f); // narrower rather than off the window
+            slot = new Rect(right - width, button.yMin, width, button.height);
             return slot.width > 8f && slot.height > 8f && slot.xMin > -slot.width && slot.xMax < Screen.width + slot.width;
         }
 
@@ -212,13 +222,22 @@ namespace CityTwin.Calibration
             return true;
         }
 
-        private void OpenCalibration(bool sensors)
+        private static readonly (string name, Action<ProjectionCalibrationController> open)[] Pages =
+        {
+            ("PROJECTOR", c => c.ShowProjectorTab()),
+            ("SENSORS", c => c.ShowCameraTab()),
+            ("SETUP", c => c.ShowSetupTab()),
+            ("HELP", c => c.ShowHelpTab()),
+        };
+
+        private static Rect Cell(float x, float y, int index) =>
+            new Rect(x + index % 2 * (ButtonWidth + Gap), y + index / 2 * (ButtonHeight + Gap), ButtonWidth, ButtonHeight);
+
+        private void OpenMenu(Action<ProjectionCalibrationController> open)
         {
             if (_calibration == null) return;
             _calibration.Open();
-            if (!ProjectionCalibrationController.AnyOpen) return;
-            if (sensors) _calibration.ShowCameraTab();
-            else _calibration.ShowProjectorTab();
+            if (ProjectionCalibrationController.AnyOpen) open(_calibration);
         }
 
         // The config menu of the first running game (each game has one; they edit the same game_config.json).

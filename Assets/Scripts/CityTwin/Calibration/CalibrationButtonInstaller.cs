@@ -20,6 +20,7 @@ namespace CityTwin.Calibration
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             new GameObject("CalibrationButtonInstaller").AddComponent<CalibrationButtonInstaller>();
         }
 

@@ -10,7 +10,8 @@ namespace CityTwin.Core
     /// <summary>
     /// Drives the end-of-session restart flow for a single game instance:
     ///   1. Session timer ends -> wait for the play field to be cleared of all tiles.
-    ///   2. Once empty, count down "Restarting in N..." and call GameInstanceCoordinator.RestartGame().
+    ///   2. Once empty, restart at once (GameInstanceCoordinator.RestartGame()). Only while the score is still up is there
+    ///      a countdown first, so the score doesn't vanish the moment the last tile is lifted.
     ///   3. If a tile is placed during the countdown, reset back to step 1.
     /// All UI is driven through EndScreenController - this component holds no UI fields.
     /// </summary>
@@ -31,6 +32,10 @@ namespace CityTwin.Core
         [Tooltip("Fallback text if removeTilesKey is missing from the localization table.")]
         [FormerlySerializedAs("removeTilesMessage")]
         [SerializeField] private string removeTilesFallback = "Please, clear all tiles from the table to start the game!";
+        [Tooltip("Localization key of the heading of the text to read under the clear-tiles prompt.")]
+        [SerializeField] private string noteTitleKey = "aiSafety.title";
+        [Tooltip("Localization key of that text. Shown one sentence at a time. Empty = no text.")]
+        [SerializeField] private string noteBodyKey = "aiSafety.body";
         [Tooltip("Localization key for the countdown. Resolved value (or fallback) is a format string; {0} = seconds remaining.")]
         [SerializeField] private string countdownKey = "restart.countdown";
         [Tooltip("Fallback format string if countdownKey is missing. {0} = seconds remaining.")]
@@ -38,7 +43,9 @@ namespace CityTwin.Core
         [SerializeField] private string countdownFallback = "Restarting in {0}...";
 
         [Header("Timing")]
-        [Tooltip("How many seconds the countdown runs after the field is confirmed empty.")]
+        [Tooltip("Clear-table message showing: seconds the field must stay empty before the restart. Only guards against a camera losing the last tile for a moment.")]
+        [SerializeField] private float clearedSeconds = 0.5f;
+        [Tooltip("Score still showing: how many seconds the countdown runs after the field is confirmed empty.")]
         [SerializeField] private int countdownSeconds = 3;
 
         private enum FlowState { Idle, WaitingForEmpty, CountingDown }
@@ -64,6 +71,8 @@ namespace CityTwin.Core
                 sessionTimer.OnTimerEnded += HandleTimerEnded;
             if (simulationEngine != null)
                 simulationEngine.OnMetricsChanged += HandleMetricsChanged;
+            if (localization != null)
+                localization.OnLanguageChanged += HandleLanguageChanged;
         }
 
         private void OnDisable()
@@ -72,6 +81,8 @@ namespace CityTwin.Core
                 sessionTimer.OnTimerEnded -= HandleTimerEnded;
             if (simulationEngine != null)
                 simulationEngine.OnMetricsChanged -= HandleMetricsChanged;
+            if (localization != null)
+                localization.OnLanguageChanged -= HandleLanguageChanged;
 
             if (_countdownRoutine != null)
             {
@@ -91,6 +102,11 @@ namespace CityTwin.Core
             EnterWaitingForEmpty();
         }
 
+        private void HandleLanguageChanged()
+        {
+            if (_state == FlowState.WaitingForEmpty) ShowRemoveTiles();
+        }
+
         private void HandleMetricsChanged()
         {
             if (_state == FlowState.Idle) return;
@@ -106,7 +122,7 @@ namespace CityTwin.Core
                 }
                 // Re-assert the prompt on every removal: another OnTimerEnded subscriber
                 // (EndScreenController.Show) may have wiped the status line after we first set it.
-                ShowMessage(RemoveTilesMessage());
+                ShowRemoveTiles();
                 return;
             }
 
@@ -143,11 +159,13 @@ namespace CityTwin.Core
         {
             yield return null;
             if (_state == FlowState.WaitingForEmpty)
-                ShowMessage(RemoveTilesMessage());
+                ShowRemoveTiles();
             _messageRoutine = null;
         }
 
-        private string RemoveTilesMessage() => Localized(removeTilesKey, removeTilesFallback);
+        private void ShowRemoveTiles() => endScreen?.SetRestartStatus(
+            Localized(removeTilesKey, removeTilesFallback),
+            Localized(noteTitleKey, string.Empty), Localized(noteBodyKey, string.Empty));
 
         private void StartCountdown()
         {
@@ -159,7 +177,13 @@ namespace CityTwin.Core
         private IEnumerator CountdownRoutine()
         {
             _state = FlowState.CountingDown;
-            for (int n = countdownSeconds; n > 0; n--)
+            bool atOnce = endScreen != null && endScreen.IsMessageShowing;
+            if (atOnce)
+            {
+                yield return new WaitForSecondsRealtime(clearedSeconds);
+                if (_state != FlowState.CountingDown) yield break;
+            }
+            for (int n = atOnce ? 0 : countdownSeconds; n > 0; n--)
             {
                 ShowMessage(string.Format(Localized(countdownKey, countdownFallback), n));
                 yield return new WaitForSeconds(1f);

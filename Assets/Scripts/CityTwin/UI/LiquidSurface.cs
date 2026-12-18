@@ -63,6 +63,8 @@ namespace CityTwin.UI
         private static readonly int IdSpecStr = Shader.PropertyToID("_SpecStrength");
         private static readonly int IdSpecTint = Shader.PropertyToID("_SpecTint");
         private static readonly int IdLightDir = Shader.PropertyToID("_LightDir");
+        private static readonly int IdRing = Shader.PropertyToID("_Ring");
+        private static readonly int IdRingShape = Shader.PropertyToID("_RingShape");
 
         /// <summary>Parameters currently in use by this surface.</summary>
         public LiquidTuning Tuning => tuning;
@@ -240,6 +242,26 @@ namespace CityTwin.UI
                 duration = Mathf.Max(0.05f, duration),
                 endTime = Time.time + Mathf.Max(0.05f, duration)
             });
+        }
+
+        /// <summary>
+        /// Draw one big ring on the map around a world position. Drawn directly by the map shader, not simulated:
+        /// the simulated waves fade out long before they cross the map. Like them it only bends the map, no colour.
+        /// All sizes are in map widths; <paramref name="bend"/> is how far the waves shift the map.
+        /// Call every frame while it travels; a bend of 0 removes it.
+        /// </summary>
+        public void SetRing(Vector3 worldPos, float radius, float halfWidth, float bend)
+        {
+            if (_displayMat == null) return;
+            Vector2 uv = WorldToMapUv(worldPos);
+            Rect rect = _mapRect.rect;
+            _displayMat.SetVector(IdRing, new Vector4(uv.x, uv.y, radius, Mathf.Max(0f, bend)));
+            _displayMat.SetVector(IdRingShape, new Vector4(rect.height / Mathf.Max(1f, rect.width), halfWidth, 0f, 0f));
+        }
+
+        public void ClearRing()
+        {
+            if (_displayMat != null) _displayMat.SetVector(IdRing, Vector4.zero);
         }
 
         private void LateUpdate()

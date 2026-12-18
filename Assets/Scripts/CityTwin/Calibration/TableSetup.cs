@@ -15,8 +15,10 @@ namespace CityTwin.Calibration
         private readonly Func<List<ProjectorCalibration>> _defaultProjectors;
         private readonly int[] _playAreas;
 
-        public TableSetup(string id, string displayName, string description, int[] playAreas, Func<List<ProjectorCalibration>> defaultProjectors)
+        public TableSetup(string id, string displayName, string description, int[] playAreas, Func<List<ProjectorCalibration>> defaultProjectors,
+            TableSetup sharesCalibrationOf = null)
         {
+            CalibrationOwner = sharesCalibrationOf ?? this;
             Id = id;
             DisplayName = displayName;
             Description = description;
@@ -28,6 +30,9 @@ namespace CityTwin.Calibration
         public string Id { get; }
         public string DisplayName { get; }
         public string Description { get; }
+
+        /// <summary>The setup whose calibration file this one uses: itself, or another with the same table and cameras.</summary>
+        public TableSetup CalibrationOwner { get; }
 
         /// <summary>True if the game instance with this id (GameInstanceRoot.InstanceId, 0-3) runs in this setup.</summary>
         public bool RunsPlayArea(int instanceId) => Array.IndexOf(_playAreas, instanceId) >= 0;
@@ -60,7 +65,7 @@ namespace CityTwin.Calibration
 
         public static readonly TableSetup Pilot = new TableSetup(
             "pilot",
-            "1 game (1 screen)",
+            "Test game: one play area",
             "Pilot: only play area 1 (the bottom game, camera on port 3333) runs; one projector centred on it. First setup, to prove the concept.",
             new[] { 0 },
             ProjectorCalibration.DefaultSingleProjectorLayout);
@@ -74,11 +79,20 @@ namespace CityTwin.Calibration
 
         public static readonly TableSetup Circle = new TableSetup(
             "circle",
-            "4 games, circle (4 screens)",
-            "Four screens, one circle: all four play areas sit around a single table. One NDI source, \"4 Games\", " +
-            "sends that circle after projector calibration. On the main window the same picture is packed into one square.",
+            "4 games: Resolume (Spout)",
+            "All four play areas around one table. The circle goes to Resolume on this PC as the Spout source \"4 Games\"; " +
+            "the main window shows the same picture as one square.",
             new[] { 0, 1, 2, 3 },
             ProjectorCalibration.DefaultFourScreenLayout);
+
+        public static readonly TableSetup VideoOut = new TableSetup(
+            "videoout",
+            "Video out: second monitor",
+            "The same four games around one table, full screen on a second monitor or projector, without Resolume. " +
+            "The main window keeps the staff controls. Uses the same calibration as the Resolume mode.",
+            new[] { 0, 1, 2, 3 },
+            ProjectorCalibration.DefaultFourScreenLayout,
+            sharesCalibrationOf: Circle);
 
         private static string _sessionChoice;
 
@@ -92,7 +106,13 @@ namespace CityTwin.Calibration
         /// <summary>Record an in-game switch so the scene reload picks it up even when a launch option names another setup.</summary>
         public static void ChooseForSession(TableSetup setup) => _sessionChoice = setup?.Id;
 
-        public static IReadOnlyList<TableSetup> All { get; } = new[] { Pilot, TestRig, Circle };
+        public static IReadOnlyList<TableSetup> All { get; } = new[] { Pilot, TestRig, Circle, VideoOut };
+
+        /// <summary>The modes staff choose from. The two-screen test rig still starts with -tableSetup testrig.</summary>
+        public static IReadOnlyList<TableSetup> Menu { get; } = new[] { Pilot, Circle, VideoOut };
+
+        /// <summary>Four square quadrants that make one circle together: the Resolume and the video out modes.</summary>
+        public static bool IsCircle(TableSetup setup) => setup != null && setup.CalibrationOwner == Circle;
 
         /// <summary>Setup with this id (case-insensitive), or null.</summary>
         public static TableSetup Find(string id)

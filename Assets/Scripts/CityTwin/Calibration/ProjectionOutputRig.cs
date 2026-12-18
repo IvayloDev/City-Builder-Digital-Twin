@@ -78,6 +78,9 @@ namespace CityTwin.Calibration
         [Tooltip("Klak Spout resources. Filled in automatically when the scene is built or played (Editor/SpoutResourcesInjector).")]
         [SerializeField] private Klak.Spout.SpoutResources spoutResources;
 
+        /// <summary>For the video window, which receives what this rig sends.</summary>
+        public Klak.Spout.SpoutResources SpoutResources => spoutResources;
+
         private static readonly HashSet<int> ActivatedDisplays = new HashSet<int>();
 
         private static readonly Vector2 OffTable = new Vector2(-100000f, -100000f);
@@ -234,7 +237,7 @@ namespace CityTwin.Calibration
             for (int i = 0; i < _outputs.Count; i++)
                 _outputs[i].Pattern = testPattern;
             // A resize of the main window should keep the four frames one square.
-            if (ActiveSetup == TableSetups.Circle) PackCircleOnMainScreen();
+            if (TableSetups.IsCircle(ActiveSetup)) PackCircleOnMainScreen();
         }
 
         /// <summary>Rebuild every projector's mesh after editing control points or mesh offsets.</summary>
@@ -483,7 +486,7 @@ namespace CityTwin.Calibration
                 displays.Add(Mathf.Clamp(projectors[i].displayIndex, 0, 7));
             }
             foreach (int d in displays) CreateBackdrop(d);
-            if (ActiveSetup == TableSetups.Circle) CreateCircleNdi();
+            if (TableSetups.IsCircle(ActiveSetup)) CreateCircleNdi();
             OutputsRebuilt?.Invoke();
         }
 
@@ -576,7 +579,7 @@ namespace CityTwin.Calibration
         // Corner pins from a saved calibration stay; the frames are what make the four screens one circle.
         private void PrepareCircleOutputs()
         {
-            if (ActiveSetup != TableSetups.Circle || projectors == null) return;
+            if (!TableSetups.IsCircle(ActiveSetup) || projectors == null) return;
             for (int i = 0; i < projectors.Count; i++)
             {
                 var p = projectors[i];
@@ -641,7 +644,7 @@ namespace CityTwin.Calibration
             output.Init(calibration, _tableTexture, warpShader, layer, sourceCamera.depth + 1f + index, meshResolution);
             output.Pattern = testPattern;
             _outputs.Add(output);
-            if (ActiveSetup != TableSetups.Circle) CreateNdiSender(output, index);
+            if (!TableSetups.IsCircle(ActiveSetup)) CreateNdiSender(output, index);
         }
 
         // One NDI image of the four calibrated projector frames. The table texture is pre-warp, so it is not sent.

@@ -25,6 +25,43 @@ namespace CityTwin.Calibration
 
         public static string PiAddressOf(int input) => PiSubnet + (input + 2);
 
+        private static volatile string _piNetworkAddress;
+        private static float _nextAddressCheck;
+
+        /// <summary>This PC's address on the Pi network right now, or null: for the help page. Looked up in the background
+        /// every few seconds, so plugging in the cable shows without a restart.</summary>
+        public static string PiNetworkAddress
+        {
+            get
+            {
+                if (Time.unscaledTime >= _nextAddressCheck || _nextAddressCheck > Time.unscaledTime + 10f)
+                {
+                    _nextAddressCheck = Time.unscaledTime + 3f;
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try { _piNetworkAddress = FindPiNetworkAddress(); }
+                        catch (Exception) { _piNetworkAddress = null; }
+                    });
+                }
+                return _piNetworkAddress;
+            }
+        }
+
+        private static string FindPiNetworkAddress()
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                foreach (var address in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (address.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    string ip = address.Address.ToString();
+                    if (ip.StartsWith(PiSubnet, StringComparison.Ordinal)) return ip;
+                }
+            }
+            return null;
+        }
+
         private static string _bindHost;
 
         /// <summary>This PC's address on the Pi network, so the receiver hears the Pis; any address when it has none.</summary>
@@ -36,16 +73,7 @@ namespace CityTwin.Calibration
                 _bindHost = "0.0.0.0";
                 try
                 {
-                    foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-                    {
-                        if (nic.OperationalStatus != OperationalStatus.Up) continue;
-                        foreach (var address in nic.GetIPProperties().UnicastAddresses)
-                        {
-                            if (address.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                            string ip = address.Address.ToString();
-                            if (ip.StartsWith(PiSubnet, StringComparison.Ordinal)) return _bindHost = ip;
-                        }
-                    }
+                    _bindHost = FindPiNetworkAddress() ?? _bindHost;
                 }
                 catch (Exception e)
                 {

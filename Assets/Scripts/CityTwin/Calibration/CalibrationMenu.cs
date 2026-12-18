@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using CityTwin.Core;
+using static CityTwin.Calibration.StaffText;
 
 namespace CityTwin.Calibration
 {
@@ -14,7 +15,7 @@ namespace CityTwin.Calibration
     /// </summary>
     internal sealed class CalibrationMenu
     {
-        private const float PanelWidth = 470f;
+        private const float PanelWidth = 500f;
         private const float MinPanelWidth = 420f;
         private const float MaxPanelWidth = 900f;
         private const float TitleBarHeight = 52f;
@@ -49,7 +50,7 @@ namespace CityTwin.Calibration
         private readonly ProjectionOutputRig _rig;
         private readonly SensorCalibrationTab _sensors;
         private readonly List<Texture2D> _textures = new List<Texture2D>();
-        private GUIStyle _panel, _card, _title, _section, _label, _labelLine, _areaLabel, _areaMuted, _muted, _mutedLine, _tab, _tabActive, _button, _buttonActive, _primary, _danger, _sliderTrack, _sliderThumb;
+        private GUIStyle _panel, _card, _title, _section, _label, _labelLine, _areaLabel, _areaMuted, _muted, _mutedLine, _tab, _tabActive, _field, _button, _buttonActive, _primary, _danger, _sliderTrack, _sliderThumb;
         private Texture2D _white;
         private Vector2 _scroll;
         private int _dock; // 0 centred, -1 left, +1 right
@@ -102,6 +103,8 @@ namespace CityTwin.Calibration
             get
             {
                 float screen = Mathf.Clamp(Screen.height / ReferenceHeight * _sizeFactor, MinScale, MaxScale);
+                // Setup and help have nothing to line up on the table, so they may cover it: as big as the window allows.
+                if (_controller.StaffPageOpen) return Mathf.Clamp(Screen.height * 0.96f / Mathf.Max(1f, WantedHeight), 0.5f, screen);
                 if (!FourTables || !TrySpawnScreen(out Rect spawn)) return screen;
                 float longest = Mathf.Max(_width, WantedHeight);
                 float fit = Mathf.Min(spawn.width, spawn.height) * 0.78f / Mathf.Max(1f, longest) * _sizeFactor;
@@ -128,7 +131,7 @@ namespace CityTwin.Calibration
             float screenW = Screen.width / scale, screenH = Screen.height / scale;
             float maxHeight = screenH - Margin * 2f;
             float width = Mathf.Min(_width, screenW - Margin * 2f);
-            float height = Mathf.Min(_userHeight > 0f ? Mathf.Max(_userHeight, MinPanelHeight) : WantedHeight + RoundingSlack, maxHeight);
+            float height = Mathf.Min(_userHeight > 0f && !_controller.StaffPageOpen ? Mathf.Max(_userHeight, MinPanelHeight) : WantedHeight + RoundingSlack, maxHeight);
             // The panel is only on the PC screen, so it stays where it is (or where staff dragged it) and does not
             // jump to the selected play area.
             if (_placed)
@@ -273,7 +276,7 @@ namespace CityTwin.Calibration
         {
             if (Event.current.type == EventType.Layout)
             {
-                int page = _controller.SetupTabOpen ? 2 : _controller.CameraTabOpen ? 1 : 0;
+                int page = _controller.HelpTabOpen ? 3 : _controller.SetupTabOpen ? 2 : _controller.CameraTabOpen ? 1 : 0;
                 int key = (page, Screen.height, _sizeFactor, panel.width, _userHeight).GetHashCode();
                 // Not while a resize is under way: the key changes every frame and the width would flicker with it.
                 if (key != _reserveKey && !_pointerActive)
@@ -303,7 +306,7 @@ namespace CityTwin.Calibration
             var previousMatrix = GUI.matrix;
 
             // The menu is drawn on the projected image: during a camera capture keep it to one small bar.
-            if (!_controller.SetupTabOpen && _controller.CameraTabOpen && _sensors.IsCapturing)
+            if (!_controller.StaffPageOpen && _controller.CameraTabOpen && _sensors.IsCapturing)
             {
                 DrawCompactCapture(scale);
                 GUI.matrix = previousMatrix;
@@ -320,13 +323,15 @@ namespace CityTwin.Calibration
             GUILayout.BeginVertical();
             DrawHeader();
             DrawTabs();
+            if (_controller.TextOnStaffScreenOnly && !_controller.StaffPageOpen) DrawGuide();
             GUILayout.EndVertical();
             if (Event.current.type == EventType.Repaint) _topHeight = GUILayoutUtility.GetLastRect().height;
 
             float viewHeight = Mathf.Max(MinScrollHeight, panel.height - PanelPaddingY - _topHeight - _bottomHeight);
             _scroll = GUILayout.BeginScrollView(_scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUILayout.Height(viewHeight));
             GUILayout.BeginVertical(GUILayout.Width(ContentWidth(panel)));
-            if (_controller.SetupTabOpen) DrawSetupTab();
+            if (_controller.HelpTabOpen) DrawHelpTab();
+            else if (_controller.SetupTabOpen) DrawSetupTab();
             else if (_controller.CameraTabOpen) DrawCameraTab();
             else DrawProjectorTab();
             GUILayout.EndVertical();
@@ -355,13 +360,22 @@ namespace CityTwin.Calibration
         // Kept well inside the window: a projector can crop the outer edge of its image.
         private const float CompactInset = 0.07f;
 
+        private const float CompactGuideHeight = 40f;
+
+        /// <summary>What the other modes write into the projected picture: what to do now, and the last message.</summary>
+        private void DrawGuide()
+        {
+            if (_controller.CameraTabOpen) GUILayout.Label(_sensors.BannerText().ToUpperInvariant(), _muted);
+            if (_controller.Status != null) Warn(_controller.Status);
+        }
+
         // One row of big buttons, centred at the bottom (the black band under a letterboxed frame); the on-table text says what to do.
         private void DrawCompactCapture(float scale)
         {
             var session = _sensors.Session;
             float screenW = Screen.width / scale, screenH = Screen.height / scale;
             float width = Mathf.Min(CompactWidth, screenW - Margin * 2f);
-            float height = CompactButtonHeight + 20f;
+            float height = CompactButtonHeight + 20f + (_controller.TextOnStaffScreenOnly ? CompactGuideHeight : 0f);
             Rect area;
             if (FourTables && TrySpawnScreen(out Rect spawn))
                 area = new Rect(spawn.center.x / scale - width * 0.5f, spawn.center.y / scale - height * 0.5f, width, height);
@@ -370,22 +384,24 @@ namespace CityTwin.Calibration
             var previous = GUI.matrix;
             PushMatrix(scale, area);
             GUILayout.BeginArea(area, _panel);
+            if (_controller.TextOnStaffScreenOnly)
+                GUILayout.Label((_controller.Status ?? _sensors.BannerText()).ToUpperInvariant(), _label, GUILayout.Height(CompactGuideHeight));
             GUILayout.BeginHorizontal();
             var tall = GUILayout.Height(CompactButtonHeight);
             if (session.IsClearingTable)
             {
-                GUILayout.Label("CLEAR THIS AREA", _label, tall);
+                GUILayout.Label(T("CLEAR THIS AREA"), _label, tall);
             }
             else
             {
                 int shown = Mathf.Min(session.CurrentIndex + 1, session.Targets.Count);
                 GUILayout.Label($"{shown}/{session.Targets.Count}", _label, GUILayout.Width(64f), tall);
-                if (GUILayout.Button("BACK", _button, tall)) Later(() => _sensors.BackTarget());
-                if (GUILayout.Button("NEXT", session.AwaitingNext ? _primary : _button, tall)) Later(() => _sensors.NextTarget());
-                if (GUILayout.Button("SKIP", _button, tall)) Later(() => _sensors.SkipTarget());
+                if (FitButton(T("BACK"), _button, tall)) Later(() => _sensors.BackTarget());
+                if (FitButton(T("NEXT"), session.AwaitingNext ? _primary : _button, tall)) Later(() => _sensors.NextTarget());
+                if (FitButton(T("SKIP"), _button, tall)) Later(() => _sensors.SkipTarget());
             }
-            if (GUILayout.Button("RESTART", _button, tall)) Later(() => _sensors.RequestRecapture());
-            if (GUILayout.Button("MENU", _button, tall)) Later(() => _sensors.ShowVerify());
+            if (FitButton(T("RESTART"), _button, tall)) Later(() => _sensors.RequestRecapture());
+            if (FitButton(T("MENU"), _button, tall)) Later(() => _sensors.ShowVerify());
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
             GUI.matrix = previous;
@@ -401,7 +417,7 @@ namespace CityTwin.Calibration
             if (FourTables && TrySpawnScreen(out Rect spawn))
                 button = new Rect(spawn.center.x / scale - 100f, spawn.center.y / scale - RowHeight * 0.5f, 200f, RowHeight);
             PushMatrix(scale, button);
-            if (GUI.Button(button, "MENU  (H)", _button)) _controller.TextVisible = true;
+            if (GUI.Button(button, T("MENU") + "  (H)", _button)) _controller.TextVisible = true;
             GUI.matrix = previousMatrix;
         }
 
@@ -578,42 +594,79 @@ namespace CityTwin.Calibration
         // ---------- sections ----------
         // Minimal, all caps, big type: readable on a 860x1080 window and on the projected image.
 
+        /// <summary>A layout button that shares its row evenly and shrinks its text to fit: the languages differ in length.</summary>
+        private static bool FitButton(string text, GUIStyle style, params GUILayoutOption[] options) =>
+            FitButton(GUILayoutUtility.GetRect(GUIContent.none, style, options), text, style);
+
+        internal static bool FitButton(Rect rect, string text, GUIStyle style)
+        {
+            int size = style.fontSize;
+            float wanted = style.CalcSize(new GUIContent(text)).x;
+            if (wanted > rect.width && rect.width > 1f) style.fontSize = Mathf.Max(8, Mathf.FloorToInt(size * rect.width / wanted));
+            bool clicked = GUI.Button(rect, text, style);
+            style.fontSize = size;
+            return clicked;
+        }
+
+        private static string TileCount(int tiles) => tiles == 1 ? T("1 TILE") : F("{0} TILES", tiles);
+
         private static string Caps(string text) => string.IsNullOrEmpty(text) ? text : text.ToUpperInvariant();
 
         private void DrawHeader()
         {
             GUILayout.BeginHorizontal(GUILayout.Height(TitleBarHeight));
             GUILayout.Space(16f); // the drag dots
-            GUILayout.Label("CALIBRATION", _title, GUILayout.Height(TitleBarHeight));
+            GUILayout.Label(T("CALIBRATION"), _title, GUILayout.Height(TitleBarHeight));
             GUILayout.Space(10f);
             var previous = GUI.contentColor;
             GUI.contentColor = _controller.HasUnsavedChanges ? Warning : Good;
-            GUILayout.Label(_controller.HasUnsavedChanges ? "UNSAVED" : "SAVED", _mutedLine, GUILayout.Height(TitleBarHeight));
+            GUILayout.Label(T(_controller.HasUnsavedChanges ? "UNSAVED" : "SAVED"), _mutedLine, GUILayout.Height(TitleBarHeight));
             GUI.contentColor = previous;
             GUILayout.FlexibleSpace();
             var small = GUILayout.Height(TitleBarHeight - 10f);
-            if (GUILayout.Button("A-", _button, GUILayout.Width(44f), small)) Later(() => _sizeFactor = Mathf.Max(0.6f, _sizeFactor - 0.1f));
-            if (GUILayout.Button("A+", _button, GUILayout.Width(44f), small)) Later(() => _sizeFactor = Mathf.Min(2f, _sizeFactor + 0.1f));
-            if (FourTables && GUILayout.Button("180°", _turned ? _buttonActive : _button, GUILayout.Width(64f), small))
+            if (FitButton("A-", _button, GUILayout.Width(44f), small)) Later(() => _sizeFactor = Mathf.Max(0.6f, _sizeFactor - 0.1f));
+            if (FitButton("A+", _button, GUILayout.Width(44f), small)) Later(() => _sizeFactor = Mathf.Min(2f, _sizeFactor + 0.1f));
+            if (FourTables && FitButton("180°", _turned ? _buttonActive : _button, GUILayout.Width(64f), small))
                 Later(() => { _turned = !_turned; SavePlacement(); });
-            if (GUILayout.Button("HIDE", _button, GUILayout.Width(76f), small)) Later(() => _controller.TextVisible = false);
+            if (FitButton(T("HIDE"), _button, GUILayout.Width(76f), small)) Later(() => _controller.TextVisible = false);
             GUILayout.EndHorizontal();
             GUILayout.Space(6f);
         }
 
         private void DrawTabs()
         {
+            bool staff = _controller.StaffPageOpen;
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("PROJECTOR", TabStyle(!_controller.CameraTabOpen && !_controller.SetupTabOpen), GUILayout.Height(TabHeight)))
-                Later(_controller.ShowProjectorTab);
-            if (GUILayout.Button("CAMERA", TabStyle(_controller.CameraTabOpen && !_controller.SetupTabOpen), GUILayout.Height(TabHeight)))
-                Later(_controller.ShowCameraTab);
-            if (GUILayout.Button("SETUP", TabStyle(_controller.SetupTabOpen), GUILayout.Height(TabHeight)))
-                Later(_controller.ToggleSetupTab);
+            Tab("PROJECTOR", !staff && !_controller.CameraTabOpen, _controller.ShowProjectorTab);
+            Tab("CAMERA", !staff && _controller.CameraTabOpen, _controller.ShowCameraTab);
+            Tab("SETUP", _controller.SetupTabOpen, _controller.ShowSetupTab);
+            Tab("HELP", _controller.HelpTabOpen, _controller.ShowHelpTab);
             GUILayout.EndHorizontal();
             GUILayout.Space(8f);
             // The camera tab picks its area with the area buttons of its sensor card instead.
-            if (!_controller.SetupTabOpen && !_controller.CameraTabOpen) DrawAreaSwitcher();
+            if (!staff && !_controller.CameraTabOpen) DrawAreaSwitcher();
+        }
+
+        private void Tab(string name, bool active, Action open)
+        {
+            if (FitButton(T(name), active ? _tabActive : _tab, GUILayout.Height(TabHeight)) && !active) Later(open);
+        }
+
+        private void DrawLanguageRow()
+        {
+            GUILayout.BeginHorizontal();
+            foreach (var (language, label) in StaffText.Choices)
+            {
+                bool active = language == StaffText.Language;
+                var choice = language;
+                if (FitButton(label, Choice(active), GUILayout.Height(36f)) && !active) Later(() =>
+                {
+                    StaffText.Language = choice;
+                    _controller.SetStatus(null); // it was written in the other language
+                });
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(8f);
         }
 
         private void DrawAreaSwitcher()
@@ -621,57 +674,55 @@ namespace CityTwin.Calibration
             var areas = _sensors.Areas;
             if (areas.Count < 2) return;
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("<", _button, GUILayout.Width(RowHeight), GUILayout.Height(RowHeight))) Later(() => _controller.StepPlayArea(-1));
+            if (FitButton("<", _button, GUILayout.Width(RowHeight), GUILayout.Height(RowHeight))) Later(() => _controller.StepPlayArea(-1));
             GUILayout.Label(Caps(_sensors.SelectedArea.Name), _areaLabel, GUILayout.ExpandWidth(true), GUILayout.Height(RowHeight));
-            if (GUILayout.Button(">", _button, GUILayout.Width(RowHeight), GUILayout.Height(RowHeight))) Later(() => _controller.StepPlayArea(1));
+            if (FitButton(">", _button, GUILayout.Width(RowHeight), GUILayout.Height(RowHeight))) Later(() => _controller.StepPlayArea(1));
             GUILayout.EndHorizontal();
             GUILayout.Space(8f);
         }
-
-        private GUIStyle TabStyle(bool active) => active ? _tabActive : _tab;
 
         private void DrawProjectorTab()
         {
             var editor = _controller.Editor;
             if (editor.ProjectorCount > 1 && !_sensors.AreasReachProjectors(editor.ProjectorCount))
             {
-                BeginCard("PROJECTOR");
+                BeginCard(T("PROJECTOR"));
                 GUILayout.BeginHorizontal();
                 for (int i = 0; i < editor.ProjectorCount; i++)
                 {
                     int index = i;
-                    if (GUILayout.Button(Caps(editor.Projectors[i].name), Choice(i == editor.SelectedProjector), GUILayout.Height(RowHeight))) Later(() => editor.SelectProjector(index));
+                    if (FitButton(Caps(editor.Projectors[i].name), Choice(i == editor.SelectedProjector), GUILayout.Height(RowHeight))) Later(() => editor.SelectProjector(index));
                 }
                 GUILayout.EndHorizontal();
                 EndCard();
             }
 
             bool mesh = editor.Target == CalibrationEditTarget.MeshNodes;
-            BeginCard(mesh ? "MESH" : "CORNERS");
+            BeginCard(T(mesh ? "MESH" : "CORNERS"));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("CORNERS", Choice(!mesh), GUILayout.Height(RowHeight)) && mesh) Later(() => editor.ToggleMeshMode());
-            if (GUILayout.Button("MESH", Choice(mesh), GUILayout.Height(RowHeight)) && !mesh) Later(() => editor.ToggleMeshMode());
+            if (FitButton(T("CORNERS"), Choice(!mesh), GUILayout.Height(RowHeight)) && mesh) Later(() => editor.ToggleMeshMode());
+            if (FitButton(T("MESH"), Choice(mesh), GUILayout.Height(RowHeight)) && !mesh) Later(() => editor.ToggleMeshMode());
             GUILayout.EndHorizontal();
-            GUILayout.Label(mesh ? "CLICK A NODE · DRAG OR ARROWS" : "CLICK AN INNER POINT · DRAG OR ARROWS", _muted);
-            GUILayout.Label("SHIFT ×10 · ALT FINE · SPACE NEXT POINT", _muted);
+            GUILayout.Label(T(mesh ? "CLICK A NODE · DRAG OR ARROWS" : "CLICK AN INNER POINT · DRAG OR ARROWS"), _muted);
+            GUILayout.Label(T("SHIFT ×10 · ALT FINE · SPACE NEXT POINT"), _muted);
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("RESET POINT", _button, GUILayout.Height(RowHeight))) Later(() => editor.ResetSelected());
-            if (GUILayout.Button("UNDO", _button, GUILayout.Height(RowHeight))) Later(() => { if (!editor.Undo()) _controller.SetStatus("Nothing to undo"); });
-            if (mesh && GUILayout.Button("FLATTEN", _button, GUILayout.Height(RowHeight))) Later(_controller.FlattenMesh);
+            if (FitButton(T("RESET POINT"), _button, GUILayout.Height(RowHeight))) Later(() => editor.ResetSelected());
+            if (FitButton(T("UNDO"), _button, GUILayout.Height(RowHeight))) Later(() => { if (!editor.Undo()) _controller.SetStatus("Nothing to undo"); });
+            if (mesh && FitButton(T("FLATTEN"), _button, GUILayout.Height(RowHeight))) Later(_controller.FlattenMesh);
             GUILayout.EndHorizontal();
-            if (GUILayout.Button(editor.ProjectorCount > 1 ? "RESET THIS PROJECTOR" : "RESET PROJECTOR", _danger, GUILayout.Height(RowHeight))) Later(_controller.ResetProjector);
-            if (editor.ProjectorCount > 1 && GUILayout.Button("RESET ALL", _danger, GUILayout.Height(RowHeight))) Later(_controller.ResetAll);
+            if (FitButton(T(editor.ProjectorCount > 1 ? "RESET THIS PROJECTOR" : "RESET PROJECTOR"), _danger, GUILayout.Height(RowHeight))) Later(_controller.ResetProjector);
+            if (editor.ProjectorCount > 1 && FitButton(T("RESET ALL"), _danger, GUILayout.Height(RowHeight))) Later(_controller.ResetAll);
             EndCard();
 
             if (editor.ProjectorCount > 1)
             {
                 var current = editor.Current;
-                BeginCard("SEAM");
+                BeginCard(T("SEAM"));
                 bool seamOn = current != null && current.seamEnabled;
-                if (GUILayout.Toggle(seamOn, seamOn ? "SEAM CUT ON" : "SEAM CUT OFF", Choice(seamOn), GUILayout.Height(RowHeight)) != seamOn) editor.ToggleSeam();
+                if (GUILayout.Toggle(seamOn, T(seamOn ? "SEAM CUT ON" : "SEAM CUT OFF"), Choice(seamOn), GUILayout.Height(RowHeight)) != seamOn) editor.ToggleSeam();
                 float shiftCm = editor.SeamShift * CmPerUv, max = ProjectionCalibrationEditor.MaxSeamShift * CmPerUv;
-                float next = Slider("POSITION", shiftCm, -max, max, "{0:+0.0;-0.0;0.0} CM");
+                float next = Slider(T("POSITION"), shiftCm, -max, max, "{0:+0.0;-0.0;0.0} CM");
                 if (!Mathf.Approximately(next, shiftCm)) editor.MoveSeam((next - shiftCm) / CmPerUv);
                 EndCard();
             }
@@ -683,34 +734,34 @@ namespace CityTwin.Calibration
             var cameras = _sensors.Sensors;
             if (cameras.Count == 0)
             {
-                GUILayout.Label("NO GAME RUNNING · NO CAMERA", _label);
+                GUILayout.Label(T("NO GAME RUNNING · NO CAMERA"), _label);
                 return;
             }
 
             var sensor = cameras[Mathf.Clamp(_sensors.SelectedIndex, 0, cameras.Count - 1)];
             DrawInputCard();
             DrawPiCard();
-            BeginCard($"CAMERA {sensor.SensorIndex + 1}");
+            BeginCard(F("CAMERA {0}", sensor.SensorIndex + 1));
             if (_sensors.IsFitted)
             {
                 var saved = _sensors.Saved;
-                GUILayout.Label("CALIBRATED", _label);
-                GUILayout.Label($"{saved.pointCount} POINTS · ERROR {saved.rmsError * CmPerUv:0.0} CM", _muted);
+                GUILayout.Label(T("CALIBRATED"), _label);
+                GUILayout.Label(F("{0} POINTS · ERROR {1:0.0} CM", saved.pointCount, saved.rmsError * CmPerUv), _muted);
             }
             else
             {
-                GUILayout.Label("NOT CALIBRATED", _label);
+                GUILayout.Label(T("NOT CALIBRATED"), _label);
             }
-            Warn(_controller.Editor.IsDirty ? "SAVE THE PROJECTOR FIRST" : null);
+            Warn(_controller.Editor.IsDirty ? T("SAVE THE PROJECTOR FIRST") : null);
             if (_sensors.IsFitted && _sensors.Saved.projectorMovedSinceFit)
             {
-                Warn("PROJECTOR MOVED SINCE THIS FIT");
-                if (GUILayout.Button("STILL LINES UP", _button, GUILayout.Height(RowHeight))) Later(() => _sensors.MarkStillAligned());
+                Warn(T("PROJECTOR MOVED SINCE THIS FIT"));
+                if (FitButton(T("STILL LINES UP"), _button, GUILayout.Height(RowHeight))) Later(() => _sensors.MarkStillAligned());
             }
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_sensors.IsFitted ? "CALIBRATE AGAIN" : "CALIBRATE", _primary, GUILayout.Height(RowHeight))) Later(() => _sensors.StartCapture());
-            if (_sensors.IsFitted && GUILayout.Button("CLEAR", _danger, GUILayout.Height(RowHeight))) Later(() => _sensors.RequestClearFit());
+            if (FitButton(T(_sensors.IsFitted ? "CALIBRATE AGAIN" : "CALIBRATE"), _primary, GUILayout.Height(RowHeight))) Later(() => _sensors.StartCapture());
+            if (_sensors.IsFitted && FitButton(T("CLEAR"), _danger, GUILayout.Height(RowHeight))) Later(() => _sensors.RequestClearFit());
             GUILayout.EndHorizontal();
             EndCard();
         }
@@ -726,19 +777,19 @@ namespace CityTwin.Calibration
             pis.StampResults();
             float now = Time.unscaledTime;
             var small = GUILayout.Height(36f);
-            BeginCard("SENSORS (RASPBERRY PI)");
+            BeginCard(T("SENSORS (RASPBERRY PI)"));
             foreach (var pi in pis.Pis)
             {
                 PiStatus(pi, out string status, out Color color);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label($"SENSOR {pi.Input + 1} · PI .{pi.Address.Substring(pi.Address.LastIndexOf('.') + 1)}", _label, GUILayout.Width(190f));
+                GUILayout.Label(F("SENSOR {0}", pi.Input + 1) + $" · .{pi.Address.Substring(pi.Address.LastIndexOf('.') + 1)}", _label, GUILayout.Width(190f));
                 var previous = GUI.contentColor;
                 GUI.contentColor = color;
                 GUILayout.Label(status, _label);
                 GUI.contentColor = previous;
                 GUILayout.EndHorizontal();
 
-                string tiles = pi.Tiles < 0 ? "NO GAME ON THIS SENSOR" : $"{pi.Tiles} TILE{(pi.Tiles == 1 ? "" : "S")} · {pi.MessagesPerSecond:0} MSG/S";
+                string tiles = pi.Tiles < 0 ? T("NO GAME ON THIS SENSOR") : F("{0} · {1:0} MSG/S", TileCount(pi.Tiles), pi.MessagesPerSecond);
                 GUILayout.Label(tiles, _muted);
 
                 GUILayout.BeginHorizontal();
@@ -746,9 +797,9 @@ namespace CityTwin.Calibration
                 bool wasEnabled = GUI.enabled;
                 GUI.enabled = wasEnabled && canAct;
                 int input = pi.Input;
-                if (GUILayout.Button("RESTART TRACKER", _button, small)) Later(() => pis.RestartTracker(input));
+                if (FitButton(T("RESTART TRACKER"), _button, small)) Later(() => pis.RestartTracker(input));
                 bool armed = now < _rebootArmedUntil[input];
-                if (GUILayout.Button(armed ? "SURE? REBOOT" : "REBOOT PI", armed ? _danger : _button, small))
+                if (FitButton(T(armed ? "SURE? REBOOT" : "REBOOT PI"), armed ? _danger : _button, small))
                 {
                     if (armed) { _rebootArmedUntil[input] = -1f; Later(() => pis.Reboot(input)); }
                     else _rebootArmedUntil[input] = now + 3f;
@@ -760,9 +811,9 @@ namespace CityTwin.Calibration
 
             GUILayout.BeginHorizontal();
             bool allArmed = now < _rebootAllArmedUntil;
-            if (GUILayout.Button("RESTART ALL TRACKERS", _button, small))
+            if (FitButton(T("RESTART ALL TRACKERS"), _button, small))
                 Later(() => { for (int i = 0; i < pis.Pis.Length; i++) if (pis.Pis[i].Reach == PiControl.Reach.Online) pis.RestartTracker(i); });
-            if (GUILayout.Button(allArmed ? "SURE? REBOOT ALL" : "REBOOT ALL PIS", _danger, small))
+            if (FitButton(T(allArmed ? "SURE? REBOOT ALL" : "REBOOT ALL PIS"), _danger, small))
             {
                 if (allArmed)
                 {
@@ -772,27 +823,27 @@ namespace CityTwin.Calibration
                 else _rebootAllArmedUntil = now + 3f;
             }
             GUILayout.EndHorizontal();
-            GUILayout.Label("RESTART if a camera stops seeing tiles. REBOOT if that doesn't help (back in about a minute).", _muted);
+            GUILayout.Label(T("RESTART if a camera stops seeing tiles. REBOOT if that doesn't help (back in about a minute)."), _muted);
             EndCard();
         }
 
         /// <summary>One line of state for a Pi, and its colour.</summary>
         public static void PiStatus(PiControl.Pi pi, out string text, out Color color)
         {
-            if (pi.Busy != null) { text = pi.Busy + "…"; color = Warning; return; }
-            if (pi.Result != null) { text = pi.Result; color = pi.Result == "RESTARTED" || pi.Result.StartsWith("REBOOTING") ? Good : Bad; return; }
+            if (pi.Busy != null) { text = T(pi.Busy) + "…"; color = Warning; return; }
+            if (pi.Result != null) { text = T(pi.Result); color = pi.Result == "RESTARTED" || pi.Result.StartsWith("REBOOTING") ? Good : Bad; return; }
             switch (pi.Reach)
             {
-                case PiControl.Reach.Offline: text = "OFF THE NETWORK"; color = Bad; return;
-                case PiControl.Reach.Unknown: text = "CHECKING…"; color = Muted; return;
+                case PiControl.Reach.Offline: text = T("OFF THE NETWORK"); color = Bad; return;
+                case PiControl.Reach.Unknown: text = T("CHECKING") + "…"; color = Muted; return;
             }
             switch (pi.Tracker)
             {
-                case PiControl.Tracker.Running: text = "TRACKING"; color = Good; return;
-                case PiControl.Tracker.RunningCameraView: text = "CAMERA VIEW OPEN"; color = Warning; return;
-                case PiControl.Tracker.Stopped: text = "TRACKER STOPPED"; color = Bad; return;
-                case PiControl.Tracker.NoAccess: text = "NO SSH ACCESS"; color = Bad; return;
-                default: text = "ONLINE, CHECKING…"; color = Muted; return;
+                case PiControl.Tracker.Running: text = T("TRACKING"); color = Good; return;
+                case PiControl.Tracker.RunningCameraView: text = T("CAMERA VIEW OPEN"); color = Warning; return;
+                case PiControl.Tracker.Stopped: text = T("TRACKER STOPPED"); color = Bad; return;
+                case PiControl.Tracker.NoAccess: text = T("NO SSH ACCESS"); color = Bad; return;
+                default: text = T("ONLINE, CHECKING") + "…"; color = Muted; return;
             }
         }
 
@@ -806,7 +857,7 @@ namespace CityTwin.Calibration
             var areas = _sensors.Areas;
             int selectedInput = _sensors.SelectedInput;
             int areaCount = Mathf.Min(areas.Count, SensorInputPorts.Count);
-            BeginCard("PLAY AREA \u2192 SENSOR");
+            BeginCard(T("PLAY AREA \u2192 SENSOR"));
             bool repaint = Event.current.type == EventType.Repaint;
 
             GUILayout.BeginHorizontal();
@@ -814,7 +865,7 @@ namespace CityTwin.Calibration
             {
                 int index = i;
                 bool active = i == _sensors.SelectedIndex;
-                if (GUILayout.Button($"AREA {areas[i].Sensor.SensorIndex + 1}", Choice(active), GUILayout.Height(RowHeight)) && !active)
+                if (FitButton(F("AREA {0}", areas[i].Sensor.SensorIndex + 1), Choice(active), GUILayout.Height(RowHeight)) && !active)
                     Later(() => _controller.SelectPlayArea(index));
                 if (repaint) _areaRects[i] = GUILayoutUtility.GetLastRect();
             }
@@ -827,7 +878,7 @@ namespace CityTwin.Calibration
             {
                 int input = i;
                 bool active = i == selectedInput;
-                if (GUILayout.Button($"SENSOR {i + 1}", Choice(active), GUILayout.Height(RowHeight)) && !active)
+                if (FitButton(F("SENSOR {0}", i + 1), Choice(active), GUILayout.Height(RowHeight)) && !active)
                     Later(() => _sensors.AssignInput(input));
                 if (repaint) _sensorRects[i] = GUILayoutUtility.GetLastRect();
             }
@@ -837,7 +888,7 @@ namespace CityTwin.Calibration
             for (int i = 0; i < SensorInputPorts.Count; i++)
             {
                 int tiles = _sensors.TilesOnInput(i);
-                string text = tiles < 0 ? "UNUSED" : $"{tiles} TILE{(tiles == 1 ? "" : "S")}";
+                string text = tiles < 0 ? T("UNUSED") : TileCount(tiles);
                 var previous = GUI.contentColor;
                 if (tiles > 0) GUI.contentColor = Good;
                 GUILayout.Label(text, _areaMuted, GUILayout.ExpandWidth(true));
@@ -865,8 +916,8 @@ namespace CityTwin.Calibration
             }
 
             GUILayout.Label(selectedInput >= 0
-                ? $"SENSOR {selectedInput + 1} = PI {SensorInputPorts.PiAddressOf(selectedInput)} \u00b7 PORT {SensorInputPorts.PortOf(selectedInput)} \u00b7 KEYS 1-4"
-                : "PICK THE SENSOR FOR THIS AREA (KEYS 1-4)", _muted);
+                ? F("SENSOR {0} = PI {1} \u00b7 PORT {2} \u00b7 KEYS 1-4", selectedInput + 1, SensorInputPorts.PiAddressOf(selectedInput), SensorInputPorts.PortOf(selectedInput))
+                : T("PICK THE SENSOR FOR THIS AREA (KEYS 1-4)"), _muted);
             EndCard();
         }
 
@@ -931,55 +982,280 @@ namespace CityTwin.Calibration
         private void DrawFilterCard()
         {
             var filter = _sensors.Filter;
-            BeginCard("JITTER FILTER");
-            bool on = GUILayout.Toggle(filter.enabled, filter.enabled ? "FILTER ON" : "FILTER OFF", Choice(filter.enabled), GUILayout.Height(RowHeight));
+            BeginCard(T("JITTER FILTER"));
+            bool on = GUILayout.Toggle(filter.enabled, T(filter.enabled ? "FILTER ON" : "FILTER OFF"), Choice(filter.enabled), GUILayout.Height(RowHeight));
             if (on != filter.enabled) _sensors.SetFilterEnabled(on);
 
-            float radius = Slider("DEAD ZONE", filter.radiusCm, 0f, SensorFilterSettings.MaxRadiusCm, "{0:0.0} CM");
+            float radius = Slider(T("DEAD ZONE"), filter.radiusCm, 0f, SensorFilterSettings.MaxRadiusCm, "{0:0.0} CM");
             if (!Mathf.Approximately(radius, filter.radiusCm)) _sensors.SetRadius(radius);
-            float smoothing = Slider("SMOOTHING", filter.smoothingSeconds, 0f, SensorFilterSettings.MaxSmoothingSeconds, "{0:0.00} S");
+            float smoothing = Slider(T("SMOOTHING"), filter.smoothingSeconds, 0f, SensorFilterSettings.MaxSmoothingSeconds, "{0:0.00} S");
             if (!Mathf.Approximately(smoothing, filter.smoothingSeconds)) _sensors.SetSmoothing(smoothing);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label(_sensors.HasJitterReading ? $"JITTER {_sensors.JitterCm:0.00} CM" : "JITTER · LEAVE A TILE STILL", _mutedLine, GUILayout.Height(RowHeight));
-            if (GUILayout.Button("AUTO", _button, GUILayout.Width(100f), GUILayout.Height(RowHeight))) Later(() => _sensors.SetRadiusFromJitter());
+            GUILayout.Label(_sensors.HasJitterReading ? F("JITTER {0:0.00} CM", _sensors.JitterCm) : T("JITTER · LEAVE A TILE STILL"), _mutedLine, GUILayout.Height(RowHeight));
+            if (FitButton(T("AUTO"), _button, GUILayout.Width(100f), GUILayout.Height(RowHeight))) Later(() => _sensors.SetRadiusFromJitter());
             GUILayout.EndHorizontal();
             EndCard();
         }
 
         private void DrawSetupTab()
         {
-            BeginCard("TABLE");
-            foreach (var setup in TableSetups.All)
+            DrawLanguageRow();
+            BeginCard(T("MODE"));
+            foreach (var setup in TableSetups.Menu)
             {
                 bool active = setup == _rig.ActiveSetup;
-                if (GUILayout.Button(Caps(setup.DisplayName), active ? _buttonActive : _button, GUILayout.Height(RowHeight)) && !active)
+                string cursor = !active && setup == _controller.SetupCursor ? "\u25b8 " : ""; // where Up/Down is, Enter switches
+                if (FitButton(cursor + Caps(T(setup.DisplayName)), active ? _buttonActive : _button, GUILayout.Height(RowHeight)) && !active)
                     Later(() => _controller.ChooseSetup(setup));
             }
-            GUILayout.Label("SWITCHING RESTARTS THE GAME", _muted);
+            GUILayout.Label(T("SWITCHING RESTARTS THE GAME"), _muted);
+            if (_rig.ActiveSetup == TableSetups.Circle) GUILayout.Label(T("In Resolume, pick the Spout source \u201c4 Games\u201d."), _muted);
+            if (_controller.Status != null) Warn(_controller.Status);
             EndCard();
 
+            if (_rig.ActiveSetup == TableSetups.VideoOut) DrawVideoOutCard();
             if (_sensors.Sensors.Count > 0) DrawFilterCard();
 
             // Quits the whole game: every play area, every window, the process. Two clicks, so a stray tap can't end a session.
-            BeginCard("GAME");
+            BeginCard(T("GAME"));
             bool armed = Time.unscaledTime < _quitArmedUntil;
-            if (GUILayout.Button(armed ? "CLICK AGAIN TO QUIT" : "QUIT GAME", _danger, GUILayout.Height(RowHeight)))
+            if (FitButton(T(armed ? "CLICK AGAIN TO QUIT" : "QUIT GAME"), _danger, GUILayout.Height(RowHeight)))
             {
                 if (armed) Later(() => GameQuit.QuitNow("calibration menu"));
                 else _quitArmedUntil = Time.unscaledTime + 3f;
             }
-            GUILayout.Label("ALT+F4 ALSO QUITS FROM ANY WINDOW", _muted);
+            GUILayout.Label(T("ALT+F4 ALSO QUITS FROM ANY WINDOW"), _muted);
             EndCard();
+        }
+
+        // ---------- video out ----------
+
+        private void DrawVideoOutCard()
+        {
+            var video = VideoOutControl.Instance;
+            if (video == null) return;
+            BeginCard(T("VIDEO OUT"));
+            VideoStatus(video, out string status, out Color color);
+            var previous = GUI.contentColor;
+            GUI.contentColor = color;
+            GUILayout.Label(status, _label);
+            GUI.contentColor = previous;
+            GUILayout.Space(4f);
+
+            var monitors = video.Monitors;
+            bool wasEnabled = GUI.enabled;
+            for (int i = 0; i < monitors.Count; i++)
+            {
+                var m = monitors[i];
+                int index = i;
+                bool staff = m.Key == video.StaffKey;
+                GUI.enabled = wasEnabled && !staff;
+                string label = $"{i + 1} \u00b7 " + (staff ? T("STAFF SCREEN") : ShortName(m.Name)) + $" \u00b7 {m.Width}\u00d7{m.Height}";
+                if (FitButton(label, Choice(!staff && !video.TestWindow && i == video.Target), GUILayout.Height(40f))) Later(() => video.Choose(index));
+            }
+            GUI.enabled = wasEnabled;
+            if (video.Current == VideoOutControl.State.NoSecondMonitor)
+                GUILayout.Label(T("Connect the projector, then in Windows press Win+P and choose Extend."), _muted);
+
+            GUILayout.BeginHorizontal();
+            if (FitButton(T("IDENTIFY"), _button, GUILayout.Height(36f))) Later(video.Identify);
+            if (FitButton(T("REOPEN"), _button, GUILayout.Height(36f))) Later(video.Reopen);
+            GUILayout.EndHorizontal();
+            if (video.TestWindow || video.Target < 0)
+                if (FitButton(T(video.TestWindow ? "CLOSE THE TEST WINDOW" : "OPEN A TEST WINDOW"), _button, GUILayout.Height(36f))) Later(video.ToggleTestWindow);
+            EndCard();
+        }
+
+        private static string ShortName(string name) => name.Length > 18 ? name.Substring(0, 17) + "\u2026" : name;
+
+        private static void VideoStatus(VideoOutControl video, out string text, out Color color)
+        {
+            switch (video.Current)
+            {
+                case VideoOutControl.State.Showing:
+                    text = video.TestWindow ? T("SHOWING IN A TEST WINDOW") : F("SHOWING ON SCREEN {0}", video.Target + 1);
+                    color = Good;
+                    return;
+                case VideoOutControl.State.NoPicture: text = T("WINDOW OPEN, NO PICTURE YET"); color = Warning; return;
+                case VideoOutControl.State.NoSecondMonitor: text = T("NO SECOND MONITOR FOUND"); color = Warning; return;
+                case VideoOutControl.State.Failed: text = T("VIDEO WINDOW KEEPS CLOSING"); color = Bad; return;
+                case VideoOutControl.State.Editor: text = T("ONLY WORKS IN THE BUILT GAME"); color = Muted; return;
+                default: text = T("OPENING THE VIDEO WINDOW") + "\u2026"; color = Muted; return;
+            }
+        }
+
+        private const float SidePanelWidth = 440f;
+        private const float MinSideBar = 180f;
+        private Vector2 _sideScroll;
+        private float _sideHeight = 600f;
+
+        /// <summary>
+        /// Video out, menu closed: the controls staff need while visitors play, in the empty bar left of the square
+        /// picture. Nothing of this reaches the other monitor.
+        /// </summary>
+        public void DrawSidePanel()
+        {
+            float bar = (Screen.width - Screen.height) * 0.5f;
+            if (bar < MinSideBar) return; // no room beside the picture: the same cards are under SETUP
+            EnsureStyles();
+            float scale = Mathf.Clamp(bar / SidePanelWidth, 0.4f, 2f);
+            var previousMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            float width = bar / scale - Margin * 2f, max = Screen.height / scale - Margin * 2f;
+            GUILayout.BeginArea(new Rect(Margin, Margin, width, Mathf.Min(_sideHeight + 24f, max)), _panel);
+            _sideScroll = GUILayout.BeginScrollView(_sideScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
+            GUILayout.BeginVertical(GUILayout.Width(width - 28f - (_sideHeight + 24f > max ? ScrollbarGutter : 0f)));
+            DrawLanguageRow();
+            DrawVideoOutCard();
+            DrawPiCard();
+            GUILayout.EndVertical();
+            if (Event.current.type == EventType.Repaint) _sideHeight = GUILayoutUtility.GetLastRect().height;
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+            GUI.matrix = previousMatrix;
+        }
+
+        // ---------- help ----------
+
+        private const string PasswordField = "pi-password";
+        private const string GamePcAddress = "192.168.50.1";
+        private bool _showPassword, _editPassword;
+        private string _typedPassword = "";
+        private float _copiedUntil = -1f;
+
+        /// <summary>A text field has the keyboard, so single-key shortcuts must wait.</summary>
+        public bool Typing { get; private set; }
+
+        private void DrawHelpTab()
+        {
+            DrawLanguageRow();
+            var pis = PiControl.Instance;
+            pis.Tick();
+            pis.StampResults();
+
+            BeginCard(T("1 \u00b7 NETWORK"));
+            GUILayout.Label(T("Connect this PC and the four Pis to the same network switch. Give this PC's cable connection the address 192.168.50.1, mask 255.255.255.0."), _muted);
+            string address = SensorInputPorts.PiNetworkAddress;
+            if (address == GamePcAddress) Colored(F("THIS PC: {0}", address), Good);
+            else if (address != null) Colored(F("THIS PC: {0}, MUST BE 192.168.50.1", address), Warning);
+            else Colored(T("THIS PC: NOT ON THE PI NETWORK"), Bad);
+            if (address != GamePcAddress && FitButton(T("OPEN NETWORK SETTINGS"), _button, GUILayout.Height(36f)))
+                Later(() => OpenProgram("control.exe", "ncpa.cpl"));
+            EndCard();
+
+            BeginCard(T("2 \u00b7 SENSORS"));
+            GUILayout.Label(T("All four should say TRACKING. If one is off the network, check its power and cable. Restart and reboot are in the CAMERA tab."), _muted);
+            foreach (var pi in pis.Pis)
+            {
+                PiStatus(pi, out string status, out Color color);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"{pi.Input + 1} \u00b7 {pi.Address}", _label, GUILayout.Width(210f));
+                Colored(status, color);
+                GUILayout.EndHorizontal();
+            }
+            EndCard();
+
+            BeginCard(T("3 \u00b7 PI LOGIN"));
+            DrawPiLogin();
+            EndCard();
+
+            BeginCard(T("4 \u00b7 CAMERA VIEW"));
+            GUILayout.Label(T("1. Press a sensor below and log in as above.\n2. On the Pi's desktop double-click \u201cCamera View\u201d. Aim the camera and turn the lens until the tiles are sharp.\n3. Double-click \u201cBack to Tracking\u201d, then close the window."), _muted);
+            GUILayout.BeginHorizontal();
+            foreach (var pi in pis.Pis)
+            {
+                string host = pi.Address;
+                if (FitButton(F("SENSOR {0}", pi.Input + 1), _button, GUILayout.Height(40f))) Later(() => OpenProgram("mstsc.exe", "/v:" + host));
+            }
+            GUILayout.EndHorizontal();
+            EndCard();
+
+            BeginCard(T("5 \u00b7 PICTURE"));
+            GUILayout.Label(T("Choose the mode, and for video out the screen, in SETUP. Then line the picture up in PROJECTOR and each camera in CAMERA."), _muted);
+            if (FitButton(T("OPEN SETUP"), _button, GUILayout.Height(36f))) Later(_controller.ShowSetupTab);
+            if (_controller.Status != null) Warn(_controller.Status);
+            EndCard();
+
+            if (Event.current.type == EventType.Repaint) Typing = GUI.GetNameOfFocusedControl() == PasswordField;
+        }
+
+        private void DrawPiLogin()
+        {
+            var small = GUILayout.Height(36f);
+            var name = GUILayout.Width(140f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(T("USER"), _mutedLine, name, small);
+            GUILayout.Label(PiLogin.User, _label, small);
+            GUILayout.EndHorizontal();
+
+            string saved = PiLogin.Password;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(T("PASSWORD"), _mutedLine, name, small);
+            if (saved != null && !_editPassword)
+            {
+                GUILayout.Label(_showPassword ? saved : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022", _label, small);
+                GUILayout.EndHorizontal();
+                GUILayout.BeginHorizontal();
+                if (FitButton(T(_showPassword ? "HIDE" : "SHOW"), _button, small)) Later(() => _showPassword = !_showPassword);
+                if (FitButton(T(Time.unscaledTime < _copiedUntil ? "COPIED" : "COPY"), _button, small))
+                {
+                    GUIUtility.systemCopyBuffer = saved;
+                    _copiedUntil = Time.unscaledTime + 2f;
+                }
+                if (FitButton(T("CHANGE"), _button, small)) Later(() => { _editPassword = true; _typedPassword = ""; });
+                GUILayout.EndHorizontal();
+                return;
+            }
+            GUI.SetNextControlName(PasswordField);
+            _typedPassword = GUILayout.TextField(_typedPassword, 64, _field, small);
+            GUILayout.EndHorizontal();
+            GUILayout.Label(T("Type the Pi password once. It stays on this PC only."), _muted);
+            GUILayout.BeginHorizontal();
+            if (FitButton(T("SAVE"), _primary, small) && _typedPassword.Trim().Length > 0) Later(SavePassword);
+            if (saved != null && FitButton(T("CANCEL"), _button, small)) Later(StopEditingPassword);
+            GUILayout.EndHorizontal();
+        }
+
+        private void SavePassword()
+        {
+            if (PiLogin.Save(_typedPassword)) StopEditingPassword();
+        }
+
+        private void StopEditingPassword()
+        {
+            _editPassword = false;
+            _typedPassword = "";
+            Typing = false;
+        }
+
+        private void OpenProgram(string program, string arguments)
+        {
+            try { using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(program, arguments) { UseShellExecute = true })) { } }
+            catch (Exception e) { _controller.SetStatus(F("Could not open it: {0}", e.Message)); }
+        }
+
+        private void Colored(string text, Color color)
+        {
+            var previous = GUI.contentColor;
+            GUI.contentColor = color;
+            GUILayout.Label(text, _label);
+            GUI.contentColor = previous;
         }
 
         private void DrawFooter()
         {
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("CANCEL", _controller.HasUnsavedChanges ? _danger : _button, GUILayout.Height(RowHeight))) Later(() => _controller.DiscardAndClose());
-            if (GUILayout.Button("SAVE", _button, GUILayout.Height(RowHeight))) Later(() => _controller.Save());
-            if (GUILayout.Button("SAVE & CLOSE", _primary, GUILayout.Height(RowHeight))) Later(() => _controller.SaveAndClose());
+            if (_controller.StaffPageOpen && !_controller.HasUnsavedChanges)
+            {
+                if (FitButton(T("CLOSE"), _primary, GUILayout.Height(RowHeight))) Later(_controller.Close);
+                GUILayout.EndHorizontal();
+                return;
+            }
+            if (FitButton(T("CANCEL"), _controller.HasUnsavedChanges ? _danger : _button, GUILayout.Height(RowHeight))) Later(() => _controller.DiscardAndClose());
+            if (FitButton(T("SAVE"), _button, GUILayout.Height(RowHeight))) Later(() => _controller.Save());
+            if (FitButton(T("SAVE & CLOSE"), _primary, GUILayout.Height(RowHeight))) Later(() => _controller.SaveAndClose());
             GUILayout.EndHorizontal();
         }
 
@@ -1053,6 +1329,13 @@ namespace CityTwin.Calibration
             _danger = Button(Danger, Danger * 1.25f, Color.white, FontStyle.Bold);
             _tab = Button(Card, ControlHover, Muted, FontStyle.Bold);
             _tabActive = Button(Accent * 0.72f + Color.black * 0.28f, Accent, Color.white, FontStyle.Bold);
+
+            foreach (var tab in new[] { _tab, _tabActive })
+            {
+                tab.fontSize = 16;
+                tab.padding = new RectOffset(4, 4, 4, 4);
+            }
+            _field = new GUIStyle(GUI.skin.textField) { fontSize = 20, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(8, 8, 4, 4) };
 
             var thumb = Solid(Color.white);
             _sliderTrack = new GUIStyle { fixedHeight = 30f };

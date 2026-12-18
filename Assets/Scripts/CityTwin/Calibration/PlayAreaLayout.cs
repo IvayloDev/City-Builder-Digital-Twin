@@ -11,7 +11,7 @@ namespace CityTwin.Calibration
         public Vector2 Center; // table uv
         public string Side;
 
-        public string Name => $"Play area {Sensor.SensorIndex + 1}";
+        public string Name => StaffText.F("Play area {0}", Sensor.SensorIndex + 1);
     }
 
     /// <summary>Which side of the table a game is on and which projector lights it.</summary>

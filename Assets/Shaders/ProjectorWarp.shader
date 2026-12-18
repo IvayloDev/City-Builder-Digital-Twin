@@ -18,6 +18,7 @@ Shader "CityTwin/ProjectorWarp"
         _GridSpacing ("Grid Spacing (table uv)", Float) = 0.0833333
         _CentralRadius ("Central Piece Radius (table uv)", Float) = 0.1416667
         _Tint ("Projector Tint", Color) = (1, 1, 1, 1)
+        _Picture ("Picture (brightness, gamma, lift, contrast)", Vector) = (1, 1, 0, 1)
     }
     SubShader
     {
@@ -34,6 +35,7 @@ Shader "CityTwin/ProjectorWarp"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
@@ -46,6 +48,7 @@ Shader "CityTwin/ProjectorWarp"
                 float _GridSpacing;
                 float _CentralRadius;
                 float4 _Tint;
+                float4 _Picture;
                 float _GameMaskCount;
             CBUFFER_END
 
@@ -135,10 +138,28 @@ Shader "CityTwin/ProjectorWarp"
                 return max(LineMask(d.x, widthPx), LineMask(d.y, widthPx));
             }
 
+            // Picture controls (PictureSettings), on display values so the sliders feel like a projector's own.
+            // Lift fades out towards true black: the black around the games must not turn grey on the table.
+            half3 AdjustPicture(half3 linearCol)
+            {
+                if (all(_Picture == float4(1.0, 1.0, 0.0, 1.0))) return linearCol;
+                float3 before = LinearToSRGB(saturate(linearCol));
+                float3 c = before;
+                float level = max(c.r, max(c.g, c.b));
+                float lit = saturate(level / 0.06);
+                float lift = _Picture.z * smoothstep(0.03, 0.18, level); // not the faint margin around the maps
+                c = saturate(c * _Picture.x);
+                c = saturate((c - 0.25) * _Picture.w + 0.25); // around the map's own brightness: the picture is dark, a 0.5 pivot crushes it
+                c = pow(c, 1.0 / max(_Picture.y, 0.01));
+                c = saturate(c + lift * (1.0 - c));
+                return SRGBToLinear(lerp(before, c, lit));
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
                 if (any(i.uv < 0.0) || any(i.uv > 1.0)) return half4(0.0, 0.0, 0.0, 1.0); // off the table: black, not smeared edge pixels
                 half3 col = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).rgb;
+                col = AdjustPicture(col);
 
                 int mode = (int)round(_PatternMode);
                 if (mode == 2 || mode == 4 || mode == 5 || mode == 6) col = 0;

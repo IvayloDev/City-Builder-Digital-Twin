@@ -26,6 +26,7 @@ namespace CityTwin.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
             if (FindFirstObjectByType<FpsMeter>() != null) return;
             var go = new GameObject("FpsMeter");
             DontDestroyOnLoad(go);

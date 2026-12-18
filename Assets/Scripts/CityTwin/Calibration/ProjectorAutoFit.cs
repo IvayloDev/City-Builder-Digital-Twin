@@ -18,7 +18,11 @@ namespace CityTwin.Calibration
         private const float Margin = 1.02f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Bootstrap() => new GameObject("ProjectorAutoFit").AddComponent<ProjectorAutoFit>();
+        private static void Bootstrap()
+        {
+            if (CityTwin.Core.ProcessRole.IsVideoWindow) return;
+            new GameObject("ProjectorAutoFit").AddComponent<ProjectorAutoFit>();
+        }
 
         private IEnumerator Start()
         {

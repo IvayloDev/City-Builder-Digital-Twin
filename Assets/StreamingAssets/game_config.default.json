@@ -329,32 +329,32 @@
         "steps": [
             {
                 "textKey": "tutorial.step1",
-                "durationSeconds": 6.0,
+                "durationSeconds": 9.0,
                 "action": "hubSpawn"
             },
             {
                 "textKey": "tutorial.step2",
-                "durationSeconds": 5.0,
+                "durationSeconds": 8.0,
                 "action": "placementGate"
             },
             {
                 "textKey": "tutorial.score",
-                "durationSeconds": 5.0,
+                "durationSeconds": 8.0,
                 "action": "scoreGlow"
             },
             {
                 "textKey": "tutorial.balance",
-                "durationSeconds": 4.0,
+                "durationSeconds": 8.0,
                 "action": "categoryGlow"
             },
             {
                 "textKey": "tutorial.goal",
-                "durationSeconds": 6.0,
+                "durationSeconds": 9.0,
                 "action": "qolDemo"
             },
             {
                 "textKey": "tutorial.go",
-                "durationSeconds": 3.0,
+                "durationSeconds": 5.0,
                 "action": ""
             }
         ],
@@ -363,9 +363,9 @@
         "metricGapSeconds": 0.10000000149011612
     },
     "tips": {
-        "bandPopupSeconds": 8.0,
+        "bandPopupSeconds": 12.0,
         "reactionIntervalSeconds": 18.0,
-        "bubbleSeconds": 4.0,
+        "bubbleSeconds": 8.0,
         "minTipGapSeconds": 18.0,
         "tipReminderSeconds": 24.0,
         "reminderBackoffSeconds": 20.0
@@ -454,6 +454,8 @@
       "game.title": "DIGITAL TWIN x CITY PLANNING",
       "game.subtitle": "Build a smarter city!",
       "intro.scoring": "The Digital Twin uses AI to calculate your score. It analyzes how your buildings balance all 4 city categories.",
+      "aiSafety.title": "AI SAFETY",
+      "aiSafety.body": "In Digital Twin Technology, understanding the risks of AI is key to obtaining optimal results!\n\nFor instance, AI used in digital twin technology can be prone to inaccuracies or ‘hallucinations’. This occurs when the AI output provides seemingly plausible data based on false and unreliable information. Hence, it is important that AI models are trained on a foundation of secure, accurate and high-quality geographical data.\n\nLikewise, urban planners must exercise discernment when utilizing AI, as these inaccuracies are unlikely to be flagged by the model itself. Our human responsibility and expertise become only more, not less, essential when using AI.",
       "end.generic": "Your city planning session is complete!\n\nPlease help us keep the table ready for the next visitor\nby returning all tiles to the compartment underneath.\n\nWe appreciate your assistance!",
       "reaction.negative.environment": "Citizens complain about pollution and lack of green spaces!",
       "reaction.negative.economy": "Jobs are limited; economy feels sluggish!",
@@ -569,6 +571,8 @@
       "game.title": "ЦИФРОВОЙ ДВОЙНИК × ГОРОДСКОЕ ПЛАНИРОВАНИЕ",
       "game.subtitle": "Построй умный город!",
       "intro.scoring": "\"Цифровой двойник\" использует искусственный интеллект для подсчёта баллов. Алгоритм оценивает, насколько гармонично новые здания распределены по четырём ключевым категориям городской жизни.",
+      "aiSafety.title": "БЕЗОПАСНОСТЬ ИИ",
+      "aiSafety.body": "Технология цифровых двойников позволяет создавать виртуальные копии городов и моделировать различные ситуации. Например, строительство нового моста, расширение дороги, изменение движения транспорта или застройку определённого участка.\n\nОднако искусственный интеллект может выдавать результаты, которые хоть и выглядят убедительно, но не соответствуют действительности. Так, ИИ может неправильно определять высоту участка, из-за неполных данных неверно рассчитывать последствия наводнения или предлагать застройку, не учитывая особенности местности. Такие ошибки называют «галлюцинациями ИИ».\n\nЧтобы получать достоверные результаты, важно обучать модели на надёжных, точных и качественных географических данных. Кроме того, градостроителям необходимо критически оценивать результаты работы ИИ: сама система, скорее всего, не предупредит о допущенных неточностях. Поэтому профессиональные знания и ответственность человека при использовании ИИ становятся ещё важнее.",
       "end.generic": "Сессия городского планирования завершена!\n\nПожалуйста, помоги нам подготовить площадку для следующего посетителя.\nДля этого убери все игровые элементы в специальный отсек под столом.\n\nМы очень ценим твою помощь в поддержании порядка в нашей мастерской!",
       "reaction.negative.environment": "Жители жалуются на грязь и отсутствие парков!",
       "reaction.negative.economy": "В городе мало рабочих мест, экономика развивается медленно!",
@@ -684,6 +688,8 @@
       "game.title": "ЦИФРЛЫҚ СЫҢАР × ҚАЛАНЫ ЖОСПАРЛАУ",
       "game.subtitle": "Смарт-қала салайық!",
       "intro.scoring": "Цифрлық сыңар жасанды интеллектіні қолданып ұпайларыңды санайды. Алгоритм жаңа ғимараттар қаланың тіршілігінің негізгі төрт санатына қаншалықты үйлесімді бөлініп жайғасқанына қарай баға қояды.",
+      "aiSafety.title": "ЖИ ҚАУІПСІЗДІГІ",
+      "aiSafety.body": "Цифрлық сыңар технологиясында жасанды интеллектінің қандай қатері барын білу — жақсы нәтижеге жетудің маңызды шарты!\n\nМәселен, цифрлық сыңар технологиясында қолданылатын ЖИ қателесуі не «галлюцинацияға» шалдығуы мүмкін. Мұндайда ЖИ жалған әрі сенімсіз ақпаратқа сүйеніп, шындыққа жанасатындай көрінетін деректер ұсынады. Сондықтан ЖИ модельдерін қауіпсіз, дәл әрі сапалы географиялық деректерді беріп үйреткен маңызды.\n\nҚалаларды жоспарлайтын мамандар да ЖИ қолданғанда әр ақпаратқа сын көзбен қарауы керек. Өйткені модель өз қатесін көбіне өзі байқап, ескерте алмайды. Демек, ЖИ қолданылған сайын адамның жауапкершілігі мен кәсіби білігінің маңызы кемімейді, қайта арта түседі.",
       "end.generic": "Қала жоспарлау сессиясы аяқталды!\n\nКелесі келушіге үстел дайын болсын деп,\nұяшықтардың бәрін төмендегі бөлімшеге қайта салып қойшы.\n\nКөмегіңе рақмет!",
       "reaction.negative.environment": "Тұрғындар қала лас, саябақ жоқ деп шағынып жүр!",
       "reaction.negative.economy": "Қалада жұмыс орындары аз, экономика баяу дамып келеді!",

@@ -517,11 +517,11 @@ namespace CityTwin.UI
         private static float TipTime(float configured, float fallback) => configured > 0f ? configured : fallback;
 
         /// <summary>Seconds a score-band pro-tip popup stays on screen.</summary>
-        private float BandPopupSeconds => TipTime(TipsConfig?.bandPopupSeconds ?? 0f, 8f);
+        private float BandPopupSeconds => TipTime(TipsConfig?.bandPopupSeconds ?? 0f, 12f);
         /// <summary>Seconds between timed citizen reactions once the tutorial is over.</summary>
         private float ReactionIntervalSeconds => TipTime(TipsConfig?.reactionIntervalSeconds ?? 0f, 18f);
         /// <summary>Seconds a hub reaction bubble stays up.</summary>
-        private float BubbleSeconds => TipTime(TipsConfig?.bubbleSeconds ?? 0f, 4f);
+        private float BubbleSeconds => TipTime(TipsConfig?.bubbleSeconds ?? 0f, 8f);
         /// <summary>Minimum silence between any two tips.</summary>
         private float MinTipGapSeconds => TipTime(TipsConfig?.minTipGapSeconds ?? 0f, 18f);
         /// <summary>Seconds of tip silence before the robot re-shows the current pro-tip.</summary>
@@ -1324,7 +1324,8 @@ namespace CityTwin.UI
                 }
                 if (show != null) yield return show.WaitForCompletion(true);
 
-                float readSeconds = Mathf.Max(BandPopupSeconds * 0.5f, 2.5f + chunks[i].Length * tipSecondsPerChar);
+                // bandPopupSeconds sets the pace of every tip, long ones included (8 = the original pace).
+                float readSeconds = Mathf.Max(BandPopupSeconds * 0.5f, (2.5f + chunks[i].Length * tipSecondsPerChar) * BandPopupSeconds / 8f);
                 yield return new WaitForSeconds(readSeconds);
 
                 bool last = i == chunks.Count - 1;

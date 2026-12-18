@@ -114,9 +114,16 @@ namespace CityTwin.Calibration
             _hudTextRenderer = _hudText.GetComponent<MeshRenderer>();
         }
 
+        /// <summary>Nothing over the projected picture until the next <see cref="Draw"/>.</summary>
+        public void Hide()
+        {
+            if (_root != null && _root.gameObject.activeSelf) _root.gameObject.SetActive(false);
+        }
+
         public void Draw(State s)
         {
             if (_output == null || _output.OutputCamera == null) return;
+            if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
             Vector2 px = _output.PixelSize;
             _aspect = px.x / Mathf.Max(1f, px.y);
             _pxToLocal = 1f / Mathf.Max(1f, px.y);
